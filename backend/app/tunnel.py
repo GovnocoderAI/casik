@@ -52,5 +52,9 @@ async def quick_tunnel(port: int):
                 process.terminate()
             except ProcessLookupError:
                 pass
-        await process.wait()
+        try:
+            await asyncio.wait_for(process.wait(), 5)
+        except TimeoutError:
+            process.kill()
+            await process.wait()
         await asyncio.gather(output, return_exceptions=True)

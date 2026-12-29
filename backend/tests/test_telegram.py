@@ -9,7 +9,7 @@ from aiogram.client.session.base import BaseSession
 from aiogram.methods import GetMe, GetUpdates, SendMessage
 from aiogram.types import Chat, Message, Update, User
 
-from backend.app.main import DISCLAIMER, Route, dispatcher, poll, run_route, verify, watch
+from backend.app.main import DISCLAIMER, Route, dispatcher, poll, run_route, run_telegram, verify, watch
 
 
 class FakeSession(BaseSession):
@@ -105,3 +105,25 @@ class TelegramTests(IsolatedAsyncioTestCase):
             await asyncio.wait_for(poll("123:test_token", None, stop), 2)
         self.assertEqual(visits, ["direct", "user_proxy"])
         self.assertIsNone(active)
+
+    async def test_unreachable_public_url_falls_back_to_verified_tunnel(self) -> None:
+        primary = "https://app.example.test"
+        tunnel_url = "https://backup.trycloudflare.com"
+        stop = asyncio.Event()
+
+        @asynccontextmanager
+        async def tunnel(port):
+            self.assertEqual(port, 8000)
+            yield tunnel_url
+
+        polling = AsyncMock()
+        probe = AsyncMock(side_effect=[False, False, False, True])
+        with (
+            patch.dict("os.environ", {"TUNNEL_PROVIDER": "auto"}),
+            patch("backend.app.main.quick_tunnel", tunnel),
+            patch("backend.app.main.poll", polling),
+            patch("backend.app.main.verify_public_url", probe),
+            patch("backend.app.main.wait_or_stop"),
+        ):
+            await run_telegram("123:test_token", primary, 8000, stop)
+        polling.assert_awaited_once_with("123:test_token", tunnel_url, stop)

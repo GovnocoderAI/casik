@@ -219,11 +219,12 @@ async def verify_public_url(url: str) -> bool:
 
 async def run_telegram(token: str, url: str | None, port: int, stop: asyncio.Event) -> None:
     provider = os.environ.get("TUNNEL_PROVIDER", "off")
-    if not url and provider in ("auto", "cloudflared"):
+    verified = await verified_menu_url(url, stop)
+    if not verified and not stop.is_set() and provider in ("auto", "cloudflared"):
         async with quick_tunnel(port) as tunnel_url:
             await poll(token, await verified_menu_url(tunnel_url, stop), stop)
     else:
-        await poll(token, await verified_menu_url(url, stop), stop)
+        await poll(token, verified, stop)
 
 
 async def verified_menu_url(url: str | None, stop: asyncio.Event) -> str | None:
