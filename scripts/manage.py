@@ -11,6 +11,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 VENV = ROOT / ".venv"
 PYTHON = VENV / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+SUPPORTED_PYTHON = ((3, 12), (3, 13), (3, 14))
 
 
 def valid_token(token: str) -> str:
@@ -25,8 +26,8 @@ def valid_token(token: str) -> str:
 
 
 def install(args: argparse.Namespace) -> int:
-    if sys.version_info < (3, 12):
-        raise ValueError("Установите Python 3.12 или новее и повторите запуск.")
+    if sys.version_info[:2] not in SUPPORTED_PYTHON:
+        raise ValueError("Установите Python 3.12–3.14 и повторите запуск.")
     if not PYTHON.is_file():
         subprocess.run([sys.executable, "-m", "venv", str(VENV)], check=True)
     if args.no_tunnel:
