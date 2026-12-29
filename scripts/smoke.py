@@ -36,7 +36,9 @@ def main() -> None:
                     raise RuntimeError(f"casik stopped with code {process.returncode}")
                 try:
                     with urlopen(base + "/health", timeout=1) as response:
-                        assert json.load(response) == {"status": "ok", "service": "casik"}
+                        health = json.load(response)
+                        assert health["status"] == "ok" and health["service"] == "casik"
+                        assert len(health["instance_id"]) == 32
                 except URLError:
                     if time.monotonic() >= deadline:
                         raise

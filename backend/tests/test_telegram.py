@@ -1,4 +1,5 @@
 import asyncio
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from unittest import IsolatedAsyncioTestCase
 from unittest.mock import AsyncMock, patch
@@ -8,7 +9,7 @@ from aiogram.client.session.base import BaseSession
 from aiogram.methods import GetMe, GetUpdates, SendMessage
 from aiogram.types import Chat, Message, Update, User
 
-from backend.app.main import DISCLAIMER, dispatcher, run_route, verify, watch
+from backend.app.main import DISCLAIMER, Route, dispatcher, poll, run_route, verify, watch
 
 
 class FakeSession(BaseSession):
@@ -73,3 +74,34 @@ class TelegramTests(IsolatedAsyncioTestCase):
             with self.assertRaises(TimeoutError):
                 await watch(bot, asyncio.Event())
         self.assertEqual(probe.await_count, 5)
+
+    async def test_poll_switches_routes_without_overlapping_sessions(self) -> None:
+        stop = asyncio.Event()
+        visits = []
+        active = None
+
+        @asynccontextmanager
+        async def open_route(token, route):
+            nonlocal active
+            self.assertIsNone(active)
+            active = route.name
+            visits.append(route.name)
+            try:
+                yield Bot(token, session=FakeSession())
+            finally:
+                active = None
+
+        async def run(bot, shutdown):
+            if active == "direct":
+                raise TimeoutError
+            shutdown.set()
+
+        with (
+            patch("backend.app.main.routes", AsyncMock(return_value=[Route("direct"), Route("user_proxy")])),
+            patch("backend.app.main.session", open_route),
+            patch("backend.app.main.configure_menu", AsyncMock()),
+            patch("backend.app.main.run_route", run),
+        ):
+            await asyncio.wait_for(poll("123:test_token", None, stop), 2)
+        self.assertEqual(visits, ["direct", "user_proxy"])
+        self.assertIsNone(active)

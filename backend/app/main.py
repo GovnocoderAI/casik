@@ -9,18 +9,24 @@ import os
 from pathlib import Path
 from urllib.parse import urlsplit
 from urllib.request import getproxies, proxy_bypass
+from uuid import uuid4
 
 from aiogram import Bot, Dispatcher, Router
+from aiohttp import ClientError, ClientSession, ClientTimeout
 from aiogram.client.session.aiohttp import AiohttpSession
+from aiogram.client.telegram import TelegramAPIServer
 from aiogram.exceptions import TelegramAPIError, TelegramNetworkError, TelegramUnauthorizedError
 from aiogram.filters import CommandStart
 from aiogram.types import BotCommand, MenuButtonWebApp, Message, User, WebAppInfo
 from dotenv import load_dotenv
 from fastapi import FastAPI
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from python_socks import ProxyConnectionError, ProxyError, ProxyTimeoutError
 import uvicorn
+
+from backend.app.storage import open_storage
+from backend.app.tunnel import quick_tunnel
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -30,6 +36,7 @@ DISCLAIMER = (
     "Проект создан для развлечения и изучения механик."
 )
 logger = logging.getLogger("casik")
+INSTANCE_ID = uuid4().hex
 LOCAL_PROXIES = (
     "socks5://127.0.0.1:10808", "http://127.0.0.1:10809", "http://127.0.0.1:7890",
     "socks5://127.0.0.1:2080", "http://127.0.0.1:12334", "socks5://127.0.0.1:40000",
@@ -45,6 +52,7 @@ ROUTE_ERRORS = (*NETWORK_ERRORS, TelegramAPIError, ValueError)
 class Route:
     name: str
     proxy: str | None = field(default=None, repr=False)
+    api_base: str | None = field(default=None, repr=False)
 
 
 async def local_route(address: str) -> Route | None:
@@ -59,17 +67,24 @@ async def local_route(address: str) -> Route | None:
 
 
 async def routes() -> list[Route]:
-    result = [Route("direct")]
+    candidates = {"direct": [Route("direct")]}
     if not proxy_bypass("api.telegram.org"):
         proxies = getproxies()
         proxy = proxies.get("https") or proxies.get("all")
         if proxy:
-            result.append(Route("env_proxy", proxy))
+            candidates["env_proxy"] = [Route("env_proxy", proxy)]
     detected = await asyncio.gather(*(local_route(address) for address in LOCAL_PROXIES))
-    result.extend(route for route in detected if route is not None)
+    candidates["local_proxy_autodetect"] = [route for route in detected if route is not None]
     if proxy := os.environ.get("TG_PROXY"):
-        result.append(Route("user_proxy", proxy))
-    return result
+        candidates["user_proxy"] = [Route("user_proxy", proxy)]
+    if base := os.environ.get("TG_API_BASE"):
+        try:
+            candidates["custom_api_base"] = [Route("custom_api_base", api_base=https_url(base))]
+        except ValueError:
+            logger.warning("TG_API_BASE должен быть HTTPS-адресом без учётных данных.")
+    default_order = "direct,env_proxy,local_proxy_autodetect,user_proxy,custom_api_base"
+    names = dict.fromkeys(name.strip() for name in os.environ.get("TG_ROUTES", default_order).split(","))
+    return [route for name in names for route in candidates.get(name, ())]
 
 
 def proxy_address(proxy: str | None) -> str | None:
@@ -86,16 +101,17 @@ def proxy_address(proxy: str | None) -> str | None:
 @asynccontextmanager
 async def session(token: str, route: Route):
     transport = AiohttpSession(proxy=proxy_address(route.proxy), timeout=30)
+    if route.api_base:
+        transport.api = TelegramAPIServer.from_base(route.api_base)
     async with transport:
         yield Bot(token=token, session=transport)
 
 
-def public_url() -> str | None:
-    if not (value := os.environ.get("PUBLIC_URL")):
-        return None
+def https_url(value: str) -> str:
     parts = urlsplit(value)
-    if parts.scheme != "https" or not parts.hostname or parts.username or parts.password:
-        raise ValueError("PUBLIC_URL должен быть HTTPS-адресом без учётных данных.")
+    if (parts.scheme != "https" or not parts.hostname or parts.username or parts.password
+            or parts.query or parts.fragment):
+        raise ValueError("Expected an HTTPS URL without user information, query or fragment")
     return value
 
 
@@ -189,6 +205,39 @@ async def configure_menu(bot: Bot, url: str | None) -> None:
         )
 
 
+async def verify_public_url(url: str) -> bool:
+    try:
+        async with ClientSession(timeout=ClientTimeout(total=4)) as client:
+            async with client.get(url.rstrip("/") + "/health", allow_redirects=False) as response:
+                if response.status != 200 or response.content_type != "application/json":
+                    return False
+                health = await response.json()
+                return isinstance(health, dict) and health.get("instance_id") == INSTANCE_ID
+    except (ClientError, TimeoutError, ValueError):
+        return False
+
+
+async def run_telegram(token: str, url: str | None, port: int, stop: asyncio.Event) -> None:
+    provider = os.environ.get("TUNNEL_PROVIDER", "off")
+    if not url and provider in ("auto", "cloudflared"):
+        async with quick_tunnel(port) as tunnel_url:
+            await poll(token, await verified_menu_url(tunnel_url, stop), stop)
+    else:
+        await poll(token, await verified_menu_url(url, stop), stop)
+
+
+async def verified_menu_url(url: str | None, stop: asyncio.Event) -> str | None:
+    if url:
+        for _ in range(3):
+            if stop.is_set():
+                return None
+            if await verify_public_url(url):
+                return url
+            await wait_or_stop(stop, 1)
+        logger.warning("Публичный URL не ведёт на /health этого экземпляра casik.")
+    return None
+
+
 async def poll(token: str, url: str | None, stop: asyncio.Event) -> None:
     while not stop.is_set():
         for route in await routes():
@@ -221,24 +270,31 @@ async def poll(token: str, url: str | None, stop: asyncio.Event) -> None:
             await wait_or_stop(stop, 15)
 
 
-def create_app(token: str = "", url: str | None = None) -> FastAPI:
+def create_app(token: str = "", url: str | None = None, port: int = 8000) -> FastAPI:
     @asynccontextmanager
-    async def lifespan(_app: FastAPI):
-        stop = asyncio.Event()
-        task = asyncio.create_task(poll(token, url, stop)) if token else None
-        try:
-            yield
-        finally:
-            if task is not None:
-                stop.set()
-                await task
+    async def lifespan(app: FastAPI):
+        async with open_storage(ROOT) as storage:
+            app.state.storage = storage
+            stop = asyncio.Event()
+            task = asyncio.create_task(run_telegram(token, url, port, stop)) if token else None
+            try:
+                yield
+            finally:
+                if task is not None:
+                    stop.set()
+                    await task
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.mount("/static", StaticFiles(directory=WEB / "static"), name="static")
 
     @app.get("/health")
-    async def health() -> dict[str, str]:
-        return {"status": "ok", "service": "casik"}
+    async def health() -> JSONResponse:
+        try:
+            await app.state.storage.ready()
+        except Exception as error:
+            logger.warning("Хранилище недоступно (%s)", type(error).__name__)
+            return JSONResponse({"status": "unavailable", "service": "casik"}, status_code=503)
+        return JSONResponse({"status": "ok", "service": "casik", "instance_id": INSTANCE_ID})
 
     @app.get("/")
     async def index() -> FileResponse:
@@ -260,7 +316,7 @@ def main() -> int:
     if args.command == "doctor":
         return asyncio.run(doctor(token))
     try:
-        url = public_url()
+        url = https_url(value) if (value := os.environ.get("PUBLIC_URL")) else None
         port = int(os.environ.get("CASIK_PORT", "8000"))
         if not 1 <= port <= 65535:
             raise ValueError
@@ -271,7 +327,10 @@ def main() -> int:
         token = ""
     if not token:
         logger.info("Локальный запуск без Telegram.")
-    uvicorn.run(create_app(token, url), host="127.0.0.1", port=port, access_log=False)
+    uvicorn.run(
+        create_app(token, url, port),
+        host=os.environ.get("CASIK_HOST", "127.0.0.1"), port=port, access_log=False,
+    )
     return 0
 
 

@@ -30,8 +30,6 @@ def install(args: argparse.Namespace) -> int:
         raise ValueError("Установите Python 3.12–3.14 и повторите запуск.")
     if not PYTHON.is_file():
         subprocess.run([sys.executable, "-m", "venv", str(VENV)], check=True)
-    if args.no_tunnel:
-        print("Автоматический туннель отключён. Можно отдельно указать PUBLIC_URL.")
     print("Установка зависимостей Lite…", flush=True)
     subprocess.run(
         [str(PYTHON), "-m", "pip", "install", "-r", "requirements.txt"],
@@ -51,7 +49,12 @@ def install(args: argparse.Namespace) -> int:
             print("Существующий .env сохранён.")
         else:
             with os.fdopen(fd, "w", encoding="utf-8") as stream:
-                stream.write(f"BOT_TOKEN={token}\nPUBLIC_URL=\nTG_PROXY=\nCASIK_PORT=8000\n")
+                tunnel = "off" if args.no_tunnel else "auto"
+                mode = "full" if args.full else "lite"
+                stream.write(
+                    f"BOT_TOKEN={token}\nPUBLIC_URL=\nTG_PROXY=\nCASIK_PORT=8000\n"
+                    f"TUNNEL_PROVIDER={tunnel}\nCASIK_MODE={mode}\n"
+                )
     print("Lite установлен. Запустите run.bat или ./run.sh.")
     return 0
 
@@ -61,7 +64,9 @@ def main() -> int:
     commands = parser.add_subparsers(dest="command")
     installer = commands.add_parser("install", help="установить Lite")
     installer.add_argument("--non-interactive", action="store_true")
-    installer.add_argument("--lite", action="store_true", help="режим по умолчанию")
+    modes = installer.add_mutually_exclusive_group()
+    modes.add_argument("--lite", action="store_true", help="режим по умолчанию")
+    modes.add_argument("--full", action="store_true", help="подключить PostgreSQL и Redis")
     installer.add_argument("--no-tunnel", action="store_true")
     commands.add_parser("start", help="запустить Lite в текущей консоли")
     commands.add_parser("doctor", help="проверить маршруты Telegram Bot API")
