@@ -1,0 +1,32 @@
+:root {
+  font: 1rem/1.6 system-ui, sans-serif;
+  color: #faf5ff;
+  background: #120b22;
+}
+
+body {
+  box-sizing: border-box;
+  min-height: 100dvh;
+  margin: 0 auto;
+  padding: clamp(1rem, 7vw, 5rem);
+  max-width: 64rem;
+  display: grid;
+  align-content: center;
+  gap: 2rem;
+}
+
+main {
+  padding: clamp(1.5rem, 7vw, 4rem);
+  border: 1px solid #8b5cf6;
+  border-radius: 1.5rem;
+  background: linear-gradient(135deg, #24153c, #17213a);
+}
+
+h1 {
+  font-size: clamp(3rem, 12vw, 7rem);
+  line-height: 1;
+  margin-block: 0.25em;
+}
+
+.label { color: #67e8f9; }
+footer { color: #ddd6fe; }

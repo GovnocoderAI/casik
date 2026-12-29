@@ -1,0 +1,25 @@
+name: Lite smoke
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  lite:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - if: runner.os == 'Windows'
+        shell: cmd
+        run: install.bat --non-interactive --lite --no-tunnel
+      - if: runner.os != 'Windows'
+        run: ./install.sh --non-interactive --lite --no-tunnel
+      - run: python -m compileall -q scripts backend
+      - run: python scripts/smoke.py
