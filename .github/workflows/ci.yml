@@ -51,4 +51,25 @@ jobs:
         with:
           python-version: '3.12'
       - run: ./install.sh --non-interactive --full --no-tunnel
-      - run: python scripts/smoke.py
+      - run: |
+          set -o pipefail
+          python scripts/smoke.py 2>&1 | tee full-smoke.log
+          grep -q 'api .*PID' full-smoke.log
+          grep -q 'bot .*PID' full-smoke.log
+          grep -q 'worker .*PID' full-smoke.log
+  compose:
+    runs-on: ubuntu-latest
+    env:
+      CASIK_INSTANCE_ID: casik-compose-ci
+      POSTGRES_PASSWORD: casikCiOnly
+      SKIP_TELEGRAM_CHECK: 1
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose up -d --build
+      - run: |
+          curl --retry 15 --retry-all-errors --retry-delay 2 --fail --silent http://127.0.0.1:8000/health |
+            jq -e '.status == "ok" and .instance_id == "casik-compose-ci"'
+      - if: failure()
+        run: docker compose logs
+      - if: always()
+        run: docker compose down -v

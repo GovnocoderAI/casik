@@ -1,0 +1,67 @@
+x-app: &app
+  build: .
+  restart: unless-stopped
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+
+x-settings: &settings
+  CASIK_MODE: full
+  DATABASE_URL: postgresql://casik:${POSTGRES_PASSWORD:?Set an alphanumeric POSTGRES_PASSWORD in .env}@postgres/casik
+  REDIS_URL: redis://redis:6379/0
+  CASIK_INSTANCE_ID: ${CASIK_INSTANCE_ID:?Set a unique CASIK_INSTANCE_ID in .env}
+
+services:
+  api:
+    <<: *app
+    command: [api]
+    environment:
+      <<: *settings
+      CASIK_HOST: 0.0.0.0
+    ports:
+      - '127.0.0.1:${CASIK_PORT:-8000}:8000'
+  bot:
+    <<: *app
+    command: [bot]
+    environment:
+      <<: *settings
+      BOT_TOKEN: ${BOT_TOKEN:-}
+      PUBLIC_URL: ${PUBLIC_URL:-}
+      TG_PROXY: ${TG_PROXY:-}
+      TG_API_BASE: ${TG_API_BASE:-}
+      TG_ROUTES: ${TG_ROUTES:-direct,env_proxy,local_proxy_autodetect,user_proxy,custom_api_base}
+      SKIP_TELEGRAM_CHECK: ${SKIP_TELEGRAM_CHECK:-0}
+  worker:
+    <<: *app
+    command: [worker]
+    environment: *settings
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: casik
+      POSTGRES_DB: casik
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD, pg_isready, -U, casik, -d, casik]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+  redis:
+    image: redis:7
+    restart: unless-stopped
+    volumes:
+      - redis:/data
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  postgres:
+  redis:

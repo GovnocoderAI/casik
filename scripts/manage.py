@@ -3,10 +3,9 @@
 import argparse
 import getpass
 import os
-from pathlib import Path
 import subprocess
 import sys
-
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 VENV = ROOT / ".venv"
@@ -30,7 +29,7 @@ def install(args: argparse.Namespace) -> int:
         raise ValueError("Установите Python 3.12–3.14 и повторите запуск.")
     if not PYTHON.is_file():
         subprocess.run([sys.executable, "-m", "venv", str(VENV)], check=True)
-    print("Установка зависимостей Lite…", flush=True)
+    print("Установка зависимостей casik…", flush=True)
     subprocess.run(
         [str(PYTHON), "-m", "pip", "install", "-r", "requirements.txt"],
         cwd=ROOT,
@@ -55,20 +54,20 @@ def install(args: argparse.Namespace) -> int:
                     f"BOT_TOKEN={token}\nPUBLIC_URL=\nTG_PROXY=\nCASIK_PORT=8000\n"
                     f"TUNNEL_PROVIDER={tunnel}\nCASIK_MODE={mode}\n"
                 )
-    print("Lite установлен. Запустите run.bat или ./run.sh.")
+    print("Зависимости установлены. Запустите run.bat или ./run.sh.")
     return 0
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(prog="casik")
     commands = parser.add_subparsers(dest="command")
-    installer = commands.add_parser("install", help="установить Lite")
+    installer = commands.add_parser("install", help="установить зависимости casik")
     installer.add_argument("--non-interactive", action="store_true")
     modes = installer.add_mutually_exclusive_group()
     modes.add_argument("--lite", action="store_true", help="режим по умолчанию")
     modes.add_argument("--full", action="store_true", help="подключить PostgreSQL и Redis")
     installer.add_argument("--no-tunnel", action="store_true")
-    commands.add_parser("start", help="запустить Lite в текущей консоли")
+    commands.add_parser("start", help="запустить casik в текущей консоли")
     commands.add_parser("doctor", help="проверить маршруты Telegram Bot API")
     args = parser.parse_args()
     try:

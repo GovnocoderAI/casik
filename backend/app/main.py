@@ -2,32 +2,37 @@
 
 import argparse
 import asyncio
-from contextlib import asynccontextmanager
-from dataclasses import dataclass, field
 import logging
 import os
+import signal
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
 from urllib.request import getproxies, proxy_bypass
 from uuid import uuid4
 
+import uvicorn
 from aiogram import Bot, Dispatcher, Router
-from aiohttp import ClientError, ClientSession, ClientTimeout
 from aiogram.client.session.aiohttp import AiohttpSession
 from aiogram.client.telegram import TelegramAPIServer
-from aiogram.exceptions import TelegramAPIError, TelegramNetworkError, TelegramUnauthorizedError
+from aiogram.exceptions import (
+    TelegramAPIError,
+    TelegramNetworkError,
+    TelegramUnauthorizedError,
+)
 from aiogram.filters import CommandStart
 from aiogram.types import BotCommand, MenuButtonWebApp, Message, User, WebAppInfo
+from aiohttp import ClientError, ClientSession, ClientTimeout
 from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from python_socks import ProxyConnectionError, ProxyError, ProxyTimeoutError
-import uvicorn
 
-from backend.app.storage import open_storage
-from backend.app.tunnel import quick_tunnel
-
+from backend.app.storage import STORAGE_ERRORS, open_storage
+from backend.app.supervisor import run_full
+from backend.app.tunnel import ngrok_tunnel, quick_tunnel
 
 ROOT = Path(__file__).resolve().parents[2]
 WEB = ROOT / "frontend" / "public"
@@ -212,7 +217,22 @@ async def verify_public_url(url: str) -> bool:
                 if response.status != 200 or response.content_type != "application/json":
                     return False
                 health = await response.json()
-                return isinstance(health, dict) and health.get("instance_id") == INSTANCE_ID
+            instance_id = os.environ.get("CASIK_INSTANCE_ID") or INSTANCE_ID
+            if not isinstance(health, dict) or health.get("instance_id") != instance_id:
+                return False
+            async with client.get(url.rstrip("/") + "/", allow_redirects=False, headers={
+                "User-Agent": "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36",
+            }) as response:
+                if response.status != 200:
+                    return False
+                page = bytearray()
+                async for chunk in response.content.iter_chunked(1024):
+                    page.extend(chunk)
+                    if b'data-app="casik"' in page:
+                        return True
+                    if len(page) >= 4096:
+                        break
+                return False
     except (ClientError, TimeoutError, ValueError):
         return False
 
@@ -220,11 +240,21 @@ async def verify_public_url(url: str) -> bool:
 async def run_telegram(token: str, url: str | None, port: int, stop: asyncio.Event) -> None:
     provider = os.environ.get("TUNNEL_PROVIDER", "off")
     verified = await verified_menu_url(url, stop)
-    if not verified and not stop.is_set() and provider in ("auto", "cloudflared"):
-        async with quick_tunnel(port) as tunnel_url:
-            await poll(token, await verified_menu_url(tunnel_url, stop), stop)
-    else:
+    if verified:
         await poll(token, verified, stop)
+        return
+    providers = {"cloudflared": quick_tunnel, "ngrok": ngrok_tunnel}
+    candidates = providers if provider == "auto" else (provider,)
+    for name in candidates:
+        if stop.is_set():
+            return
+        if name not in providers:
+            continue
+        async with providers[name](port) as tunnel_url:
+            if verified := await verified_menu_url(tunnel_url, stop):
+                await poll(token, verified, stop)
+                return
+    await poll(token, None, stop)
 
 
 async def verified_menu_url(url: str | None, stop: asyncio.Event) -> str | None:
@@ -292,10 +322,13 @@ def create_app(token: str = "", url: str | None = None, port: int = 8000) -> Fas
     async def health() -> JSONResponse:
         try:
             await app.state.storage.ready()
-        except Exception as error:
+        except STORAGE_ERRORS as error:
             logger.warning("Хранилище недоступно (%s)", type(error).__name__)
             return JSONResponse({"status": "unavailable", "service": "casik"}, status_code=503)
-        return JSONResponse({"status": "ok", "service": "casik", "instance_id": INSTANCE_ID})
+        return JSONResponse({
+            "status": "ok", "service": "casik",
+            "instance_id": os.environ.get("CASIK_INSTANCE_ID") or INSTANCE_ID,
+        })
 
     @app.get("/")
     async def index() -> FileResponse:
@@ -306,7 +339,7 @@ def create_app(token: str = "", url: str | None = None, port: int = 8000) -> Fas
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", choices=("start", "doctor"))
+    parser.add_argument("command", choices=("start", "api", "bot", "worker", "doctor"))
     args = parser.parse_args()
     load_dotenv(ROOT / ".env", interpolate=False)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
@@ -326,12 +359,48 @@ def main() -> int:
         return 1
     if os.environ.get("SKIP_TELEGRAM_CHECK") == "1":
         token = ""
+    if args.command == "start" and os.environ.get("CASIK_MODE") == "full":
+        if not os.environ.get("DATABASE_URL") or not os.environ.get("REDIS_URL"):
+            logger.error("Full требует DATABASE_URL и REDIS_URL.")
+            return 1
+        return run_full()
+    if args.command in ("bot", "worker"):
+        return asyncio.run(run_service(args.command, token, url, port))
+    if args.command == "api":
+        token = ""
     if not token:
         logger.info("Локальный запуск без Telegram.")
     uvicorn.run(
         create_app(token, url, port),
         host=os.environ.get("CASIK_HOST", "127.0.0.1"), port=port, access_log=False,
     )
+    return 0
+
+
+async def run_service(role: str, token: str, url: str | None, port: int) -> int:
+    stop = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    if os.name != "nt":
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            loop.add_signal_handler(sig, stop.set)
+    else:
+        signal.signal(signal.SIGBREAK, lambda *_: loop.call_soon_threadsafe(stop.set))
+    try:
+        async with open_storage(ROOT) as storage:
+            if role == "worker":
+                logger.info("Worker: хранилище готово.")
+                while not stop.is_set():
+                    await wait_or_stop(stop, 15)
+                    if not stop.is_set():
+                        await storage.ready()
+            elif token:
+                await run_telegram(token, url, port, stop)
+            else:
+                logger.info("Бот отключён: BOT_TOKEN не задан или пропущена проверка Telegram.")
+                await stop.wait()
+    except (*STORAGE_ERRORS, ValueError) as error:
+        logger.error("%s завершился (%s).", role, type(error).__name__)
+        return 1
     return 0
 
 

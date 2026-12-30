@@ -1,48 +1,71 @@
-"""Manage a local cloudflared quick tunnel for the Mini App."""
+"""Manage HTTPS tunnels for the Mini App."""
 
 import asyncio
-from contextlib import asynccontextmanager
+import json
 import logging
+import os
 import re
 import shutil
-
+from contextlib import asynccontextmanager
+from urllib.parse import urlsplit
 
 logger = logging.getLogger("casik")
 QUICK_URL = re.compile(rb"https://[a-z0-9-]+\.trycloudflare\.com\b")
 
 
-async def capture_url(process: asyncio.subprocess.Process, found: asyncio.Future[str]) -> None:
+def parse_cloudflared(line: bytes) -> str | None:
+    match = QUICK_URL.search(line)
+    return match.group().decode("ascii") if match else None
+
+
+def parse_ngrok(line: bytes) -> str | None:
+    try:
+        record = json.loads(line)
+        if not isinstance(record, dict) or record.get("msg") != "started tunnel":
+            return None
+        url = record.get("url")
+        if isinstance(url, str) and urlsplit(url).scheme == "https":
+            return url
+    except (ValueError, UnicodeError):
+        pass
+    return None
+
+
+async def capture_url(process, found, parse_url) -> None:
     assert process.stdout is not None
     while line := await process.stdout.readline():
-        if not found.done() and (match := QUICK_URL.search(line)):
-            found.set_result(match.group().decode("ascii"))
+        if not found.done() and (url := parse_url(line)):
+            found.set_result(url)
     if not found.done():
         found.cancel()
 
 
 @asynccontextmanager
-async def quick_tunnel(port: int):
-    executable = shutil.which("cloudflared")
+async def tunnel_process(provider: str, args: list[str], parse_url):
+    executable = shutil.which(provider)
     if executable is None:
-        logger.warning("cloudflared не найден. Укажите PUBLIC_URL или установите cloudflared.")
+        logger.info("%s не найден в PATH.", provider)
         yield None
         return
+    # Tunnel clients need system and provider settings, never casik credentials.
+    excluded = {"BOT_TOKEN", "DATABASE_URL", "REDIS_URL", "TG_PROXY", "TG_API_BASE"}
+    env = {key: value for key, value in os.environ.items() if key.upper() not in excluded}
     try:
         process = await asyncio.create_subprocess_exec(
-            executable, "tunnel", "--no-autoupdate", "--url", f"http://127.0.0.1:{port}",
-            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
+            executable, *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
+            env=env,
         )
     except OSError:
-        logger.warning("Не удалось запустить cloudflared.")
+        logger.warning("Не удалось запустить %s.", provider)
         yield None
         return
     found = asyncio.get_running_loop().create_future()
-    output = asyncio.create_task(capture_url(process, found))
+    output = asyncio.create_task(capture_url(process, found, parse_url))
     try:
         done, _ = await asyncio.wait((found,), timeout=25)
         url = found.result() if done and not found.cancelled() else None
         if url is None:
-            logger.warning("cloudflared не выдал HTTPS-адрес.")
+            logger.warning("%s не выдал HTTPS-адрес.", provider)
         else:
             logger.info("Mini App: %s", url)
         yield url
@@ -58,3 +81,17 @@ async def quick_tunnel(port: int):
             process.kill()
             await process.wait()
         await asyncio.gather(output, return_exceptions=True)
+
+
+def quick_tunnel(port: int):
+    return tunnel_process(
+        "cloudflared", ["tunnel", "--no-autoupdate", "--url", f"http://127.0.0.1:{port}"],
+        parse_cloudflared,
+    )
+
+
+def ngrok_tunnel(port: int):
+    return tunnel_process(
+        "ngrok", ["http", f"http://127.0.0.1:{port}", "--log=stdout", "--log-format=json"],
+        parse_ngrok,
+    )

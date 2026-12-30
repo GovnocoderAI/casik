@@ -2,14 +2,13 @@
 
 import json
 import os
-from pathlib import Path
 import signal
 import socket
 import subprocess
 import time
+from pathlib import Path
 from urllib.error import URLError
 from urllib.request import urlopen
-
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -38,7 +37,7 @@ def main() -> None:
                     with urlopen(base + "/health", timeout=1) as response:
                         health = json.load(response)
                         assert health["status"] == "ok" and health["service"] == "casik"
-                        assert len(health["instance_id"]) == 32
+                        assert health["instance_id"]
                 except URLError:
                     if time.monotonic() >= deadline:
                         raise

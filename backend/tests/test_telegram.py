@@ -1,6 +1,6 @@
 import asyncio
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from unittest import IsolatedAsyncioTestCase
 from unittest.mock import AsyncMock, patch
 
@@ -9,7 +9,16 @@ from aiogram.client.session.base import BaseSession
 from aiogram.methods import GetMe, GetUpdates, SendMessage
 from aiogram.types import Chat, Message, Update, User
 
-from backend.app.main import DISCLAIMER, Route, dispatcher, poll, run_route, run_telegram, verify, watch
+from backend.app.main import (
+    DISCLAIMER,
+    Route,
+    dispatcher,
+    poll,
+    run_route,
+    run_telegram,
+    verify,
+    watch,
+)
 
 
 class FakeSession(BaseSession):
@@ -48,7 +57,7 @@ class TelegramTests(IsolatedAsyncioTestCase):
                 message_id=1,
                 chat=Chat(id=7, type="private"),
                 from_user=User(id=7, is_bot=False, first_name="Player"),
-                date=datetime.now(timezone.utc),
+                date=datetime.now(UTC),
                 text="/start",
             ),
         )
@@ -70,9 +79,12 @@ class TelegramTests(IsolatedAsyncioTestCase):
     async def test_watchdog_rejects_three_consecutive_failures(self) -> None:
         bot = Bot("123:test_token", session=FakeSession())
         probe = AsyncMock(side_effect=[TimeoutError, None, TimeoutError, TimeoutError, TimeoutError])
-        with patch("backend.app.main.verify", probe), patch("backend.app.main.wait_or_stop"):
-            with self.assertRaises(TimeoutError):
-                await watch(bot, asyncio.Event())
+        with (
+            patch("backend.app.main.verify", probe),
+            patch("backend.app.main.wait_or_stop"),
+            self.assertRaises(TimeoutError),
+        ):
+            await watch(bot, asyncio.Event())
         self.assertEqual(probe.await_count, 5)
 
     async def test_poll_switches_routes_without_overlapping_sessions(self) -> None:
@@ -127,3 +139,30 @@ class TelegramTests(IsolatedAsyncioTestCase):
         ):
             await run_telegram("123:test_token", primary, 8000, stop)
         polling.assert_awaited_once_with("123:test_token", tunnel_url, stop)
+
+    async def test_auto_releases_rejected_provider_before_next_attempt(self) -> None:
+        stop = asyncio.Event()
+        first = "https://first.trycloudflare.com"
+        second = "https://second.example.test"
+        events = []
+
+        @asynccontextmanager
+        async def provider(url):
+            events.append(("open", url))
+            try:
+                yield url
+            finally:
+                events.append(("close", url))
+
+        polling = AsyncMock()
+        with (
+            patch.dict("os.environ", {"TUNNEL_PROVIDER": "auto"}),
+            patch("backend.app.main.quick_tunnel", lambda _: provider(first)),
+            patch("backend.app.main.ngrok_tunnel", lambda _: provider(second)),
+            patch("backend.app.main.poll", polling),
+            patch("backend.app.main.verify_public_url", AsyncMock(side_effect=[False, False, False, True])),
+            patch("backend.app.main.wait_or_stop"),
+        ):
+            await run_telegram("123:test_token", None, 8000, stop)
+        self.assertEqual(events, [("open", first), ("close", first), ("open", second), ("close", second)])
+        polling.assert_awaited_once_with("123:test_token", second, stop)

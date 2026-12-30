@@ -1,13 +1,17 @@
 """Storage lifecycle for the Lite and Full launch modes."""
 
+import os
+from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
-from typing import AsyncIterator, Protocol
-import os
+from typing import Protocol
 
 import aiosqlite
 import asyncpg
 from redis.asyncio import Redis
+from redis.exceptions import RedisError
+
+STORAGE_ERRORS = (aiosqlite.Error, asyncpg.PostgresError, RedisError, OSError, TimeoutError)
 
 
 class Storage(Protocol):

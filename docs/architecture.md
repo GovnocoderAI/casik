@@ -19,7 +19,7 @@ Telegram Mini App ↔ FastAPI ────┤                      ↓
 | Режим | Процессы | Данные |
 |---|---|---|
 | Lite | Один процесс asyncio с ботом, API и worker | SQLite WAL; кэш и рассылка в памяти |
-| Full | Отдельные bot, API и worker под управлением tmux на Unix | PostgreSQL 16, Redis 7 |
+| Full | Отдельные bot, API и worker под Python-супервизором (можно запустить в tmux) | PostgreSQL 16, Redis 7 |
 | Docker | Те же bot, API и worker в Compose | PostgreSQL 16, Redis 7 с томами |
 
 Кеш можно восстановить из SQL. Lite рассчитан на один экземпляр приложения на файл БД. В Full каждый экземпляр воркера захватывает задания в SQL, а polling для одного токена выполняет один экземпляр бота. Бот и API используют общие сервисы, типы команд и правила авторизации.
