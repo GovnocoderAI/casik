@@ -38,8 +38,14 @@ async function request(path, options = {}) {
 function showTerms() {
   const stake = Number(form.elements.stake.value);
   const roulette = form.elements.game.value === "roulette";
-  for (const label of form.querySelectorAll("[data-dice]")) label.hidden = roulette;
+  const slots = form.elements.game.value === "slots";
+  form.elements.stake.step = slots ? "100" : "1";
+  for (const label of form.querySelectorAll("[data-dice]")) label.hidden = roulette || slots;
   form.querySelector("[data-roulette]").hidden = !roulette;
+  if (slots) {
+    document.querySelector("#dice-terms").textContent = "20 линий, ставки кратны 100 RC. ⭐ — wild, 💎 — scatter.";
+    return;
+  }
   if (roulette) {
     const straight = /^[0-9]+$/.test(form.elements.choice.value);
     document.querySelector("#dice-terms").textContent = form.checkValidity()
@@ -65,9 +71,9 @@ form.addEventListener("submit", async (event) => {
   try {
     if (!pending) {
       const game = form.elements.game.value;
-      const parameters = game === "roulette" ? { choice: form.elements.choice.value } : {
-        side: form.elements.side.value, chance: Number(form.elements.chance.value),
-      };
+      let parameters = {};
+      if (game === "roulette") parameters = { choice: form.elements.choice.value };
+      if (game === "dice") parameters = { side: form.elements.side.value, chance: Number(form.elements.chance.value) };
       pending = {
         key: crypto.randomUUID(),
         path: `/games/${game}/bets`,
@@ -80,7 +86,9 @@ form.addEventListener("submit", async (event) => {
     const played = await request(pending.path, pending);
     pending = null;
     document.querySelector("#wallet").textContent = `Баланс: ${played.balance} RC`;
-    result.textContent = `Число: ${played.roll}\nВыплата: ${played.payout} RC\nSeed ID: ${played.seed_id}\nNonce: ${played.nonce}`;
+    const symbols = { A: "🍒", B: "🍋", C: "🍇", D: "🔔", X: "⭐", S: "💎" };
+    const outcome = played.grid ? played.grid.map((row) => row.map((cell) => symbols[cell]).join(" ")).join("\n") : `Число: ${played.roll}`;
+    result.textContent = `${outcome}\nВыплата: ${played.payout} RC\nSeed ID: ${played.seed_id}\nNonce: ${played.nonce}`;
     telegram?.HapticFeedback?.notificationOccurred(played.payout === "0" ? "warning" : "success");
   } catch (error) {
     if (error.status && error.status < 500) pending = null;

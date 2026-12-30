@@ -10,7 +10,8 @@ from backend.app.database import write_transaction
 from backend.app.fairness import DRAW_SPACE
 from backend.app.fairness_store import Fairness, RoundDraw
 from backend.app.roulette import RouletteBet
-from backend.app.schema import dice_bets, roulette_bets, users
+from backend.app.schema import dice_bets, roulette_bets, slots_bets, users
+from backend.app.slots import SlotsBet
 from backend.app.wallet import MAX_RC, Wallet
 
 RULES_VERSION = 1
@@ -65,12 +66,15 @@ class Dice:
         self.fairness = fairness
         self.wallet = Wallet(database)
 
-    async def play(self, user_id: int, key: str, seed_id: str, bet: DiceBet | RouletteBet) -> DiceResult | None:
+    async def play(self, user_id: int, key: str, seed_id: str, bet: DiceBet | RouletteBet | SlotsBet) -> DiceResult | None:
         if not key or len(key) > 128:
             raise ValueError("Invalid game request key")
         if isinstance(bet, RouletteBet):
             table, game, size = roulette_bets, "roulette", 37
             parameters = {"choice": bet.choice}
+        elif isinstance(bet, SlotsBet):
+            table, game, size = slots_bets, "slots", 100_000
+            parameters = {}
         else:
             table, game, size = dice_bets, "dice", 100
             parameters = {"side": bet.side, "chance": bet.chance}

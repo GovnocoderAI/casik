@@ -15,6 +15,9 @@ from aiogram.types import (
 from backend.app.bot_locale import text
 from backend.app.dice import Dice, DiceBet
 from backend.app.roulette import RouletteBet
+from backend.app.slots import SlotsBet, grid
+
+SYMBOLS = dict(zip("ABCDXS", ("🍒", "🍋", "🍇", "🔔", "⭐", "💎"), strict=True))
 
 
 def dice_router(dice: Dice) -> Router:
@@ -78,7 +81,29 @@ def dice_router(dice: Dice) -> Router:
             f"Roulette: {bet.stake:,} RC on {bet.choice}. Winning payout: {bet.winning_payout:,} RC.",
         ) + f"\nCommitment: {proof.commitment}", reply_markup=keyboard)
 
-    @router.callback_query(F.data.startswith("d:") | F.data.startswith("r:"))
+    @router.message(Command("slots"))
+    async def slots(message: Message, command: CommandObject, language: str = "ru") -> None:
+        if message.chat.type != "private" or message.from_user is None:
+            return
+        try:
+            bet = SlotsBet(int(command.args or ""))
+            proof = await dice.fairness.active(message.from_user.id)
+        except ValueError:
+            await message.answer(text(language, "Пример: /slots 100. Ставка 100–100 000 RC, кратно 100.",
+                                      "Example: /slots 100. Stake 100–100,000 RC in multiples of 100."))
+            return
+        except LookupError:
+            await message.answer(text(language, "Сначала отправь /start.", "Send /start first."))
+            return
+        callback = f"s:{UUID(proof.id).hex}:{bet.stake}:{uuid4().hex[:12]}"
+        keyboard = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(
+            text=text(language, "Подтвердить ставку", "Confirm bet"), callback_data=callback,
+        )]])
+        await message.answer(text(language, f"Слоты: {bet.stake:,} RC, 20 линий.",
+                                  f"Slots: {bet.stake:,} RC, 20 paylines.")
+                             + f"\nCommitment: {proof.commitment}", reply_markup=keyboard)
+
+    @router.callback_query(F.data.startswith("d:") | F.data.startswith("r:") | F.data.startswith("s:"))
     async def confirm(query: CallbackQuery) -> None:
         message = query.message
         if not isinstance(message, Message) or message.chat.type != "private" or message.chat.id != query.from_user.id:
@@ -94,6 +119,8 @@ def dice_router(dice: Dice) -> Router:
             if game == "r":
                 choice, = terms
                 bet = RouletteBet(int(stake), choice)
+            elif game == "s" and not terms:
+                bet = SlotsBet(int(stake))
             else:
                 side, chance = terms
                 bet = DiceBet(int(stake), {"u": "under", "o": "over"}[side], int(chance))
@@ -105,11 +132,13 @@ def dice_router(dice: Dice) -> Router:
             await query.answer(text(language, "Ставка недоступна. Проверь баланс.", "Bet unavailable. Check your balance."))
             return
         await query.answer()
-        reply = text(
+        board = "\n".join(" ".join(SYMBOLS[symbol] for symbol in row) for row in grid(result.roll)) if game == "s" else ""
+        outcome = board or text(language, f"Число: {result.roll:02}.", f"Roll: {result.roll:02}.")
+        reply = outcome + "\n" + text(
             language,
-            f"Число: {result.roll:02}. Ставка: {bet.stake:,} RC. Выплата: {result.payout:,} RC.\n"
+            f"Ставка: {bet.stake:,} RC. Выплата: {result.payout:,} RC.\n"
             f"Баланс: {result.balance:,} RC.\nSeed ID: {result.seed_id}\nNonce: {result.nonce}",
-            f"Roll: {result.roll:02}. Stake: {bet.stake:,} RC. Payout: {result.payout:,} RC.\n"
+            f"Stake: {bet.stake:,} RC. Payout: {result.payout:,} RC.\n"
             f"Balance: {result.balance:,} RC.\nSeed ID: {result.seed_id}\nNonce: {result.nonce}",
         )
         try:

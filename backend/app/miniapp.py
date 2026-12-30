@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 
 from backend.app.dice import DiceBet
 from backend.app.roulette import RouletteBet
+from backend.app.slots import SlotsBet, grid
 
 router = APIRouter(prefix="/api/v1")
 SESSION_SECONDS = 900
@@ -30,16 +31,17 @@ class Login(BaseModel):
     init_data: str = Field(min_length=1, max_length=8192)
 
 
-class Stake(BaseModel):
+class SlotsStake(BaseModel):
     seed_id: UUID
     stake_rc: str = Field(pattern=r"^[0-9]{1,6}$")
+
+
+class Stake(SlotsStake):
     side: str
     chance: int = Field(strict=True, ge=1, le=95)
 
 
-class RouletteStake(BaseModel):
-    seed_id: UUID
-    stake_rc: str = Field(pattern=r"^[0-9]{1,6}$")
+class RouletteStake(SlotsStake):
     choice: str = Field(max_length=5)
 
 
@@ -118,6 +120,7 @@ async def me(request: Request, response: Response, user_id: int = Depends(identi
 
 @router.get("/games/dice")
 @router.get("/games/roulette")
+@router.get("/games/slots")
 async def dice_quote(request: Request, response: Response, user_id: int = Depends(identity)):
     proof = await request.app.state.storage.fairness.active(user_id)
     response.headers["Cache-Control"] = "no-store"
@@ -148,7 +151,19 @@ async def play_roulette(
     return await settle(request, user_id, idempotency_key, body.seed_id, bet)
 
 
-async def settle(request: Request, user_id: int, key: UUID, seed_id: UUID, bet: DiceBet | RouletteBet):
+@router.post("/games/slots/bets")
+async def play_slots(
+    body: SlotsStake, request: Request, idempotency_key: Annotated[UUID, Header(alias="Idempotency-Key")],
+    user_id: int = Depends(identity),
+):
+    try:
+        bet = SlotsBet(int(body.stake_rc))
+    except ValueError as error:
+        raise HTTPException(422, "Invalid slots stake") from error
+    return await settle(request, user_id, idempotency_key, body.seed_id, bet)
+
+
+async def settle(request: Request, user_id: int, key: UUID, seed_id: UUID, bet: DiceBet | RouletteBet | SlotsBet):
     try:
         result = await request.app.state.storage.dice.play(user_id, f"miniapp:{key}", str(seed_id), bet)
     except (ValueError, LookupError) as error:
@@ -156,6 +171,8 @@ async def settle(request: Request, user_id: int, key: UUID, seed_id: UUID, bet: 
     if result is None:
         raise HTTPException(409, "Bet unavailable")
     payload = asdict(result)
+    if isinstance(bet, SlotsBet):
+        payload["grid"] = grid(result.roll)
     for field in ("balance", "payout", "nonce"):
         payload[field] = str(payload[field])
     return payload

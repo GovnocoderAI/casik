@@ -61,6 +61,14 @@ class MiniAppTests(IsolatedAsyncioTestCase):
         self.assertEqual(first.json(), retry.json())
         self.assertEqual(first.json()["nonce"], "1")
         self.assertTrue(0 <= first.json()["roll"] <= 36)
+        headers["Idempotency-Key"] = str(uuid4())
+        slots = {"seed_id": body["seed_id"], "stake_rc": "100"}
+        first = await self.client.post("/api/v1/games/slots/bets", json=slots, headers=headers)
+        retry = await self.client.post("/api/v1/games/slots/bets", json=slots, headers=headers)
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(first.json(), retry.json())
+        self.assertEqual(first.json()["nonce"], "2")
+        self.assertEqual([len(row) for row in first.json()["grid"]], [5, 5, 5])
 
     async def test_unsigned_stale_and_duplicate_data_do_not_register_accounts(self) -> None:
         now = int(time())
