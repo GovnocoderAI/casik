@@ -31,6 +31,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from python_socks import ProxyConnectionError, ProxyError, ProxyTimeoutError
 
+from backend.app.bot_locale import DISCLAIMER_EN, DISCLAIMER_RU, PlayerAccess, text
 from backend.app.fairness_api import router as fairness_api
 from backend.app.fairness_bot import fairness_router
 from backend.app.player_bot import player_router
@@ -40,10 +41,7 @@ from backend.app.tunnel import ngrok_tunnel, quick_tunnel
 
 ROOT = Path(__file__).resolve().parents[2]
 WEB = ROOT / "frontend" / "public"
-DISCLAIMER = (
-    "Это симулятор. RC — виртуальные очки без денежной ценности. "
-    "Проект создан для развлечения и изучения механик."
-)
+DISCLAIMER = DISCLAIMER_RU
 logger = logging.getLogger("casik")
 INSTANCE_ID = uuid4().hex
 LOCAL_PROXIES = (
@@ -159,23 +157,39 @@ def dispatcher(storage: Storage | None = None) -> Dispatcher:
     wallet = storage.wallet if storage is not None else None
 
     @router.message(CommandStart())
-    async def start(message: Message) -> None:
+    async def start(message: Message, language: str = "ru") -> None:
         if wallet is not None and message.from_user is not None:
             user = message.from_user
             await wallet.register(user.id, user.first_name, user.username)
-        await message.answer(f"Добро пожаловать в casik!\n\n{DISCLAIMER}")
+        await message.answer(text(
+            language, f"Добро пожаловать в casik!\n\n{DISCLAIMER}", f"Welcome to casik!\n\n{DISCLAIMER_EN}",
+        ))
+
+    @router.message(Command("help"))
+    async def help_command(message: Message, language: str = "ru") -> None:
+        await message.answer(text(
+            language,
+            "/start — регистрация\n/balance — баланс\n/profile — профиль\n/daily — награда дня\n"
+            "/rescue — спасательный круг\n/fair — честность\n/verify — проверка\n/settings — язык",
+            "/start — register\n/balance — balance\n/profile — profile\n/daily — daily reward\n"
+            "/rescue — recovery reward\n/fair — fairness\n/verify — verify a draw\n/settings — language",
+        ))
 
     if wallet is not None:
         @router.message(Command("balance"))
-        async def balance(message: Message) -> None:
+        async def balance(message: Message, language: str = "ru") -> None:
             if message.from_user is None or message.chat.type != "private":
                 return
             amount = await wallet.balance(message.from_user.id)
-            await message.answer("Сначала отправь /start." if amount is None else f"Баланс: {amount:,} RC.")
+            if amount is None:
+                await message.answer(text(language, "Сначала отправь /start.", "Send /start first."))
+            else:
+                await message.answer(text(language, f"Баланс: {amount:,} RC.", f"Balance: {amount:,} RC."))
 
     result = Dispatcher()
     result.include_router(router)
     if storage is not None:
+        result.message.middleware(PlayerAccess(storage.wallet))
         result.include_router(fairness_router(storage.fairness))
         result.include_router(player_router(storage.wallet))
     return result
@@ -228,9 +242,12 @@ async def run_route(bot: Bot, stop: asyncio.Event, storage: Storage | None = Non
 async def configure_menu(bot: Bot, url: str | None) -> None:
     await bot.set_my_commands([
         BotCommand(command="start", description="Открыть casik"),
+        BotCommand(command="help", description="Список команд"),
         BotCommand(command="balance", description="Баланс RC"),
         BotCommand(command="profile", description="Профиль игрока"),
         BotCommand(command="rescue", description="Спасательный круг"),
+        BotCommand(command="daily", description="Ежедневная награда"),
+        BotCommand(command="settings", description="Выбрать язык"),
         BotCommand(command="fair", description="Проверяемая честность"),
         BotCommand(command="verify", description="Проверить раскрытый seed"),
     ])

@@ -68,3 +68,11 @@ fairness_rounds = sa.Table(
     sa.Column("nonce", sa.BigInteger, primary_key=True, autoincrement=False),
     sa.Column("finished", sa.Boolean, nullable=False),
 )
+
+daily_rewards = sa.Table(
+    "daily_rewards", metadata,
+    sa.Column("user_id", sa.BigInteger, sa.ForeignKey("users.telegram_id"), primary_key=True, autoincrement=False),
+    sa.Column("day", sa.Integer, nullable=False),
+    sa.Column("streak", sa.Integer, nullable=False),
+    sa.CheckConstraint("streak BETWEEN 1 AND 7", name="ck_daily_streak"),
+)

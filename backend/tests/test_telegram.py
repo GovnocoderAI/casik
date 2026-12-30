@@ -1,6 +1,7 @@
 import asyncio
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from unittest import IsolatedAsyncioTestCase
 from unittest.mock import AsyncMock, patch
 
@@ -78,6 +79,25 @@ class TelegramTests(IsolatedAsyncioTestCase):
         finally:
             stop.set()
             await asyncio.wait_for(running, 2)
+
+    async def test_player_commands_use_saved_language_and_block_banned_users(self) -> None:
+        transport = FakeSession()
+        bot = Bot("123:test_token", session=transport)
+        wallet = SimpleNamespace(access=AsyncMock(side_effect=[(False, "en"), (True, "en")]), balance=AsyncMock(return_value=10_000))
+        dp = dispatcher(SimpleNamespace(wallet=wallet, fairness=None))
+        for update_id in (1, 2):
+            await dp.feed_update(bot, Update(
+                update_id=update_id,
+                message=Message(
+                    message_id=update_id, chat=Chat(id=7, type="private"),
+                    from_user=User(id=7, is_bot=False, first_name="Player", language_code="ru"),
+                    date=datetime.now(UTC), text="/balance",
+                ),
+            ))
+        self.assertEqual([message.text for message in transport.messages], [
+            "Balance: 10,000 RC.", "Access to casik is restricted.",
+        ])
+        wallet.balance.assert_awaited_once_with(7)
 
     async def test_watchdog_rejects_three_consecutive_failures(self) -> None:
         bot = Bot("123:test_token", session=FakeSession())

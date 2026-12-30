@@ -1,5 +1,6 @@
 """Atomic balance mutations and their append-only RC ledger."""
 
+from dataclasses import dataclass
 from time import time
 from uuid import uuid4
 
@@ -9,12 +10,20 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from backend.app.database import write_transaction
-from backend.app.schema import transactions, users, wallet_commands
+from backend.app.schema import daily_rewards, transactions, users, wallet_commands
 
 START_BALANCE = 10_000
 RESCUE_REWARD = 1_000
 RESCUE_COOLDOWN = 6 * 60 * 60
 MAX_RC = (1 << 63) - 1
+DAILY_REWARDS = (250, 350, 450, 550, 650, 800, 1_000)
+
+
+@dataclass(frozen=True)
+class DailyClaim:
+    amount: int
+    balance: int
+    streak: int
 
 
 class Wallet:
@@ -59,6 +68,51 @@ class Wallet:
             return (await connection.execute(select(
                 users.c.first_name, users.c.balance, users.c.level, users.c.xp,
             ).where(users.c.telegram_id == user_id))).one_or_none()
+
+    async def access(self, user_id: int) -> tuple[bool, str | None]:
+        async with self.engine.connect() as connection:
+            account = (await connection.execute(select(users.c.is_banned, users.c.settings).where(
+                users.c.telegram_id == user_id,
+            ))).one_or_none()
+        return (account.is_banned, account.settings.get("language")) if account else (False, None)
+
+    async def set_language(self, user_id: int, language: str) -> bool:
+        if language not in ("ru", "en"):
+            raise ValueError("Unsupported language")
+        target = users.c.telegram_id == user_id
+        async with write_transaction(self.engine) as connection:
+            settings = await connection.scalar(select(users.c.settings).where(target).with_for_update())
+            if settings is None:
+                return False
+            await connection.execute(update(users).where(target).values(settings={**settings, "language": language}))
+        return True
+
+    async def claim_daily(self, user_id: int) -> DailyClaim | None:
+        target = users.c.telegram_id == user_id
+        async with write_transaction(self.engine) as connection:
+            account = (await connection.execute(select(users.c.balance, users.c.is_banned).where(
+                target,
+            ).with_for_update())).one_or_none()
+            if account is None:
+                raise LookupError("Unknown wallet")
+            now = int(time())
+            day = now // 86_400
+            previous = (await connection.execute(select(daily_rewards.c.day, daily_rewards.c.streak).where(
+                daily_rewards.c.user_id == user_id,
+            ))).one_or_none()
+            if account.is_banned or (previous and previous.day >= day):
+                return None
+            streak = min(previous.streak + 1, 7) if previous and previous.day == day - 1 else 1
+            amount = DAILY_REWARDS[streak - 1]
+            if account.balance > MAX_RC - amount:
+                return None
+            balance = account.balance + amount
+            await connection.execute(update(users).where(target).values(balance=balance))
+            await connection.execute(self.insert_once(daily_rewards).values(
+                user_id=user_id, day=day, streak=streak,
+            ).on_conflict_do_update(index_elements=[daily_rewards.c.user_id], set_={"day": day, "streak": streak}))
+            await self.record(connection, user_id, amount, "daily", balance, str(day), now)
+            return DailyClaim(amount, balance, streak)
 
     async def apply(self, user_id: int, amount: int, key: str, operation: str) -> int | None:
         if not key or len(key) > 128:
