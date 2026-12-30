@@ -8,15 +8,18 @@ from aiogram import Bot
 from aiogram.client.session.base import BaseSession
 from aiogram.methods import GetMe, GetUpdates, SendMessage
 from aiogram.types import Chat, Message, Update, User
+from aiohttp import web
 
 from backend.app.main import (
     DISCLAIMER,
+    INSTANCE_ID,
     Route,
     dispatcher,
     poll,
     run_route,
     run_telegram,
     verify,
+    verify_public_url,
     watch,
 )
 
@@ -166,3 +169,30 @@ class TelegramTests(IsolatedAsyncioTestCase):
             await run_telegram("123:test_token", None, 8000, stop)
         self.assertEqual(events, [("open", first), ("close", first), ("open", second), ("close", second)])
         polling.assert_awaited_once_with("123:test_token", second, stop)
+
+    async def test_public_check_rejects_warning_page_even_when_health_passes(self) -> None:
+        app = web.Application()
+        page = "<h1>Provider warning</h1>"
+
+        async def health(request):
+            return web.json_response({"instance_id": INSTANCE_ID})
+
+        async def index(request):
+            self.assertIn("Android", request.headers["User-Agent"])
+            return web.Response(text=page, content_type="text/html")
+
+        app.router.add_get("/health", health)
+        app.router.add_get("/", index)
+        runner = web.AppRunner(app)
+        await runner.setup()
+        try:
+            site = web.TCPSite(runner, "127.0.0.1", 0)
+            await site.start()
+            port = runner.addresses[0][1]
+            url = f"http://127.0.0.1:{port}"
+            with patch.dict("os.environ", {"CASIK_INSTANCE_ID": INSTANCE_ID}):
+                self.assertFalse(await verify_public_url(url))
+                page = '<body data-app="casik">'
+                self.assertTrue(await verify_public_url(url))
+        finally:
+            await runner.cleanup()
