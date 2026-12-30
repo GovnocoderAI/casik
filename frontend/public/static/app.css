@@ -34,7 +34,7 @@ footer { color: #ddd6fe; }
 a { color: #67e8f9; }
 form { display: grid; gap: 1rem; }
 label { display: grid; gap: 0.25rem; }
-input, button {
+input, select, button {
   font: inherit;
   color: inherit;
   background: #120b22;

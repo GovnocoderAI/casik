@@ -5,6 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="dark">
     <link rel="stylesheet" href="/static/app.css">
+    <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
+    <script src="/static/miniapp.js" defer></script>
     <title>casik — симулятор на RC</title>
   </head>
   <body data-app="casik">
@@ -13,6 +15,20 @@
       <h1>casik</h1>
       <p>Симулятор игровых механик на виртуальных очках.</p>
       <a href="/verify">Проверить результат</a>
+      <p id="app-status" aria-live="polite">Для игры открой casik из меню бота в Telegram.</p>
+      <section id="dice" hidden>
+        <p id="wallet"></p>
+        <h2>Dice</h2>
+        <form id="dice-form">
+          <label>Ставка, RC <input name="stake" type="number" min="100" max="100000" value="100" required></label>
+          <label>Условие <select name="side"><option value="under">Низкие числа</option><option value="over">Высокие числа</option></select></label>
+          <label>Шанс, % <input name="chance" type="number" min="1" max="95" value="50" required></label>
+          <output id="dice-terms"></output>
+          <details><summary>Commitment до ставки</summary><pre id="commitment"></pre></details>
+          <button type="submit">Подтвердить ставку</button>
+        </form>
+        <pre id="dice-result" aria-live="polite"></pre>
+      </section>
     </main>
     <footer>Это симулятор. RC — виртуальные очки без денежной ценности. Проект создан для развлечения и изучения механик.</footer>
   </body>

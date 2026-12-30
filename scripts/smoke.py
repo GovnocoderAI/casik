@@ -45,7 +45,9 @@ def main() -> None:
                 else:
                     break
             with urlopen(base + "/", timeout=2) as response:
-                assert b"<h1>casik</h1>" in response.read()
+                page = response.read()
+                assert b"<h1>casik</h1>" in page
+                assert b"/static/miniapp.js" in page
             with urlopen(base + "/static/app.css", timeout=2) as response:
                 assert response.headers.get_content_type() == "text/css"
             with urlopen(base + "/verify", timeout=2) as response:

@@ -35,6 +35,7 @@ from backend.app.bot_locale import DISCLAIMER_EN, DISCLAIMER_RU, PlayerAccess, t
 from backend.app.dice_bot import dice_router
 from backend.app.fairness_api import router as fairness_api
 from backend.app.fairness_bot import fairness_router
+from backend.app.miniapp import router as miniapp_api
 from backend.app.player_bot import player_router
 from backend.app.storage import STORAGE_ERRORS, Storage, open_storage
 from backend.app.supervisor import run_full
@@ -418,13 +419,13 @@ async def poll(token: str, url: str | None, stop: asyncio.Event, storage: Storag
             await wait_or_stop(stop, 15)
 
 
-def create_app(token: str = "", url: str | None = None, port: int = 8000) -> FastAPI:
+def create_app(token: str = "", url: str | None = None, port: int = 8000, *, polling: bool = True) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         async with open_storage(ROOT) as storage:
             app.state.storage = storage
             stop = asyncio.Event()
-            task = asyncio.create_task(run_telegram(token, url, port, stop, storage)) if token else None
+            task = asyncio.create_task(run_telegram(token, url, port, stop, storage)) if token and polling else None
             try:
                 yield
             finally:
@@ -433,7 +434,9 @@ def create_app(token: str = "", url: str | None = None, port: int = 8000) -> Fas
                     await task
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+    app.state.bot_token = token
     app.include_router(fairness_api)
+    app.include_router(miniapp_api)
     app.mount("/static", StaticFiles(directory=WEB / "static"), name="static")
 
     @app.get("/health")
@@ -491,12 +494,10 @@ def main() -> int:
         return run_full()
     if args.command in ("bot", "worker"):
         return asyncio.run(run_service(args.command, token, url, port))
-    if args.command == "api":
-        token = ""
     if not token:
         logger.info("Локальный запуск без Telegram.")
     uvicorn.run(
-        create_app(token, url, port),
+        create_app(token, url, port, polling=args.command != "api"),
         host=os.environ.get("CASIK_HOST", "127.0.0.1"), port=port, access_log=False,
     )
     return 0

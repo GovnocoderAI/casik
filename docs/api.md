@@ -4,6 +4,8 @@
 
 ## Авторизация
 
+В первой играбельной сборке реализованы `POST /api/v1/auth/telegram`, `GET /api/v1/me`, `GET /api/v1/games/dice` и `POST /api/v1/games/dice/bets`. Вход принимает Telegram `initData` не старше пяти минут и выдаёт JWT на 15 минут. Для ставки Dice браузер отправляет `seed_id` из предыдущего запроса, `stake_rc` десятичной строкой, `side` (`under`/`over`), целый `chance` и UUID в заголовке `Idempotency-Key`. Бот и сайт используют один кошелёк и один сервис расчёта.
+
 `POST /api/v1/auth/telegram` принимает исходную строку `init_data` в JSON и проверяет подпись, `auth_date` и корректность идентификатора Telegram по спецификации Mini Apps. Для браузера отдельная точка `POST /api/v1/auth/telegram-login` проверяет результат Telegram Login по соответствующей спецификации. В ответе выдаётся короткоживущий JWT для запросов `Authorization: Bearer ...`; фронтенд хранит токен в памяти. Права на административные операции проверяются на сервере по `ADMIN_IDS` при каждом вызове.
 
 ## HTTP

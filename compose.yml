@@ -20,6 +20,8 @@ services:
     environment:
       <<: *settings
       CASIK_HOST: 0.0.0.0
+      BOT_TOKEN: ${BOT_TOKEN:-}
+      CASIK_SESSION_SECRET: ${CASIK_SESSION_SECRET:-}
     ports:
       - '127.0.0.1:${CASIK_PORT:-8000}:8000'
   bot:
