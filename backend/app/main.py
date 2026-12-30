@@ -4,6 +4,7 @@ import argparse
 import asyncio
 import logging
 import os
+import shutil
 import signal
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
@@ -87,7 +88,9 @@ async def routes() -> list[Route]:
             candidates["custom_api_base"] = [Route("custom_api_base", api_base=https_url(base))]
         except ValueError:
             logger.warning("TG_API_BASE должен быть HTTPS-адресом без учётных данных.")
-    default_order = "direct,env_proxy,local_proxy_autodetect,user_proxy,custom_api_base"
+    if proxy := core_proxy():
+        candidates["bundled_core"] = [Route("bundled_core", proxy)]
+    default_order = "direct,env_proxy,local_proxy_autodetect,user_proxy,bundled_core,custom_api_base"
     names = dict.fromkeys(name.strip() for name in os.environ.get("TG_ROUTES", default_order).split(","))
     return [route for name in names for route in candidates.get(name, ())]
 
@@ -143,6 +146,8 @@ async def doctor(token: str) -> int:
             elapsed = asyncio.get_running_loop().time() - started
             logger.info("%s: работает, %.2f с (@%s)", route.name, elapsed, user.username)
             working = True
+    if not working:
+        logger.error("Нет доступного маршрута. Включите VPN, задайте TG_PROXY или свой TG_API_BASE.")
     return 0 if working else 1
 
 
@@ -238,6 +243,11 @@ async def verify_public_url(url: str) -> bool:
 
 
 async def run_telegram(token: str, url: str | None, port: int, stop: asyncio.Event) -> None:
+    async with configured_core():
+        await run_published_bot(token, url, port, stop)
+
+
+async def run_published_bot(token: str, url: str | None, port: int, stop: asyncio.Event) -> None:
     provider = os.environ.get("TUNNEL_PROVIDER", "off")
     verified = await verified_menu_url(url, stop)
     if verified:
@@ -255,6 +265,64 @@ async def run_telegram(token: str, url: str | None, port: int, stop: asyncio.Eve
                 await poll(token, verified, stop)
                 return
     await poll(token, None, stop)
+
+
+@asynccontextmanager
+async def configured_core():
+    config = os.environ.get("TG_CORE_CONFIG")
+    if not config:
+        yield
+        return
+    executable = shutil.which("sing-box")
+    proxy = core_proxy()
+    if not executable or not proxy:
+        logger.warning("Для TG_CORE_CONFIG требуются sing-box в PATH и локальный TG_CORE_PROXY.")
+        yield
+        return
+    env = {key: value for key, value in os.environ.items() if key.upper() not in {
+        "BOT_TOKEN", "DATABASE_URL", "REDIS_URL", "TG_PROXY", "TG_API_BASE",
+    }}
+    try:
+        process = await asyncio.create_subprocess_exec(
+            executable, "run", "-c", config, cwd=ROOT, env=env,
+            stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
+        )
+    except OSError:
+        logger.warning("Не удалось запустить sing-box.")
+        yield
+        return
+    try:
+        for _ in range(10):
+            if process.returncode is not None:
+                logger.warning("sing-box завершился: код %s.", process.returncode)
+                break
+            if await local_route(proxy):
+                break
+            await asyncio.sleep(0.2)
+        yield
+    finally:
+        if process.returncode is None:
+            try:
+                process.terminate()
+            except ProcessLookupError:
+                pass
+            try:
+                await asyncio.wait_for(process.wait(), 5)
+            except TimeoutError:
+                process.kill()
+                await process.wait()
+
+
+def core_proxy() -> str | None:
+    if not (proxy := os.environ.get("TG_CORE_PROXY")):
+        return None
+    try:
+        parts = urlsplit(proxy)
+        if parts.scheme in ("socks5", "socks5h") and parts.hostname == "127.0.0.1" and parts.port:
+            return proxy
+    except ValueError:
+        pass
+    return None
 
 
 async def verified_menu_url(url: str | None, stop: asyncio.Event) -> str | None:
@@ -340,6 +408,7 @@ def create_app(token: str = "", url: str | None = None, port: int = 8000) -> Fas
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("command", choices=("start", "api", "bot", "worker", "doctor"))
+    parser.add_argument("--if-configured", action="store_true")
     args = parser.parse_args()
     load_dotenv(ROOT / ".env", interpolate=False)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
@@ -348,7 +417,9 @@ def main() -> int:
         logging.getLogger(name).setLevel(logging.CRITICAL + 1)
     token = os.environ.get("BOT_TOKEN", "")
     if args.command == "doctor":
-        return asyncio.run(doctor(token))
+        if args.if_configured and not token:
+            return 0
+        return asyncio.run(run_doctor(token))
     try:
         url = https_url(value) if (value := os.environ.get("PUBLIC_URL")) else None
         port = int(os.environ.get("CASIK_PORT", "8000"))
@@ -375,6 +446,13 @@ def main() -> int:
         host=os.environ.get("CASIK_HOST", "127.0.0.1"), port=port, access_log=False,
     )
     return 0
+
+
+async def run_doctor(token: str) -> int:
+    if not token:
+        return await doctor(token)
+    async with configured_core():
+        return await doctor(token)
 
 
 async def run_service(role: str, token: str, url: str | None, port: int) -> int:

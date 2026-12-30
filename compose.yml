@@ -31,7 +31,7 @@ services:
       PUBLIC_URL: ${PUBLIC_URL:-}
       TG_PROXY: ${TG_PROXY:-}
       TG_API_BASE: ${TG_API_BASE:-}
-      TG_ROUTES: ${TG_ROUTES:-direct,env_proxy,local_proxy_autodetect,user_proxy,custom_api_base}
+      TG_ROUTES: ${TG_ROUTES:-direct,env_proxy,local_proxy_autodetect,user_proxy,bundled_core,custom_api_base}
       SKIP_TELEGRAM_CHECK: ${SKIP_TELEGRAM_CHECK:-0}
   worker:
     <<: *app

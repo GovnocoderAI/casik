@@ -54,6 +54,12 @@ def install(args: argparse.Namespace) -> int:
                     f"BOT_TOKEN={token}\nPUBLIC_URL=\nTG_PROXY=\nCASIK_PORT=8000\n"
                     f"TUNNEL_PROVIDER={tunnel}\nCASIK_MODE={mode}\n"
                 )
+    if not args.non_interactive and os.environ.get("SKIP_TELEGRAM_CHECK") != "1":
+        subprocess.run(
+            [str(PYTHON), "-m", "backend.app.main", "doctor", "--if-configured"],
+            cwd=ROOT,
+            check=False,
+        )
     print("Зависимости установлены. Запустите run.bat или ./run.sh.")
     return 0
 
