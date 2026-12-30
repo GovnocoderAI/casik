@@ -84,7 +84,7 @@ class TelegramTests(IsolatedAsyncioTestCase):
         transport = FakeSession()
         bot = Bot("123:test_token", session=transport)
         wallet = SimpleNamespace(access=AsyncMock(side_effect=[(False, "en"), (True, "en")]), balance=AsyncMock(return_value=10_000))
-        dp = dispatcher(SimpleNamespace(wallet=wallet, fairness=None))
+        dp = dispatcher(SimpleNamespace(wallet=wallet, fairness=None, dice=None))
         for update_id in (1, 2):
             await dp.feed_update(bot, Update(
                 update_id=update_id,

@@ -151,8 +151,9 @@ class Wallet:
             return balance
 
     @staticmethod
-    async def record(connection, user_id, amount, operation, balance, key, now) -> None:
+    async def record(connection, user_id, amount, operation, balance, key, now, *, game=None, ref_id=None) -> None:
         await connection.execute(insert(transactions).values(
             id=str(uuid4()), user_id=user_id, amount=amount, type=operation,
             balance_after=balance, idempotency_key=f"{user_id}:{operation}:{key}", created_at=now,
+            game=game, ref_id=ref_id,
         ))

@@ -32,6 +32,7 @@ from fastapi.staticfiles import StaticFiles
 from python_socks import ProxyConnectionError, ProxyError, ProxyTimeoutError
 
 from backend.app.bot_locale import DISCLAIMER_EN, DISCLAIMER_RU, PlayerAccess, text
+from backend.app.dice_bot import dice_router
 from backend.app.fairness_api import router as fairness_api
 from backend.app.fairness_bot import fairness_router
 from backend.app.player_bot import player_router
@@ -170,9 +171,9 @@ def dispatcher(storage: Storage | None = None) -> Dispatcher:
         await message.answer(text(
             language,
             "/start — регистрация\n/balance — баланс\n/profile — профиль\n/daily — награда дня\n"
-            "/rescue — спасательный круг\n/fair — честность\n/verify — проверка\n/settings — язык",
+            "/rescue — спасательный круг\n/dice — игра Dice\n/fair — честность\n/verify — проверка\n/settings — язык",
             "/start — register\n/balance — balance\n/profile — profile\n/daily — daily reward\n"
-            "/rescue — recovery reward\n/fair — fairness\n/verify — verify a draw\n/settings — language",
+            "/rescue — recovery reward\n/dice — play Dice\n/fair — fairness\n/verify — verify a draw\n/settings — language",
         ))
 
     if wallet is not None:
@@ -192,6 +193,7 @@ def dispatcher(storage: Storage | None = None) -> Dispatcher:
         result.message.middleware(PlayerAccess(storage.wallet))
         result.include_router(fairness_router(storage.fairness))
         result.include_router(player_router(storage.wallet))
+        result.include_router(dice_router(storage.dice))
     return result
 
 
@@ -247,6 +249,7 @@ async def configure_menu(bot: Bot, url: str | None) -> None:
         BotCommand(command="profile", description="Профиль игрока"),
         BotCommand(command="rescue", description="Спасательный круг"),
         BotCommand(command="daily", description="Ежедневная награда"),
+        BotCommand(command="dice", description="Игра Dice"),
         BotCommand(command="settings", description="Выбрать язык"),
         BotCommand(command="fair", description="Проверяемая честность"),
         BotCommand(command="verify", description="Проверить раскрытый seed"),

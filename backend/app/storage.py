@@ -12,6 +12,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from backend.app.database import open_database
+from backend.app.dice import Dice
 from backend.app.fairness_store import Fairness
 from backend.app.wallet import Wallet
 
@@ -24,6 +25,7 @@ class Storage:
         self.cache = cache
         self.wallet = Wallet(database)
         self.fairness = Fairness(database)
+        self.dice = Dice(database, self.fairness)
 
     async def ready(self) -> None:
         async with self.database.connect() as connection:
