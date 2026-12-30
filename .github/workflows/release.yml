@@ -1,0 +1,67 @@
+name: Windows release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+  package:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python packaging/windows/build.py --output dist
+      - name: Test the extracted archive without system Python in PATH
+        shell: pwsh
+        run: |
+          $python = (Get-Command python).Source
+          $destination = Join-Path $env:RUNNER_TEMP 'casik release test'
+          Expand-Archive dist/casik-windows-x64.zip -DestinationPath $destination
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          & $python scripts/smoke.py --portable $destination
+      - uses: actions/upload-artifact@v4
+        with:
+          name: casik-windows-x64
+          path: |
+            dist/casik-windows-x64.zip
+            dist/casik-windows-x64.zip.sha256
+  publish:
+    needs: [ci, package]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: casik-windows-x64
+          path: release-assets
+      - run: sha256sum -c casik-windows-x64.zip.sha256
+        working-directory: release-assets
+      - name: Publish the tagged release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" release-assets/casik-windows-x64.zip release-assets/casik-windows-x64.zip.sha256
+          else
+            flags=()
+            if [[ "$RELEASE_TAG" == *-* ]]; then flags+=(--prerelease); fi
+            if [[ "$RELEASE_TAG" == v0.1.0-preview.* ]]; then
+              flags+=(--notes-file docs/release-preview.md)
+            else
+              flags+=(--generate-notes)
+            fi
+            gh release create "$RELEASE_TAG" release-assets/casik-windows-x64.zip release-assets/casik-windows-x64.zip.sha256 \
+              --verify-tag "${flags[@]}"
+          fi

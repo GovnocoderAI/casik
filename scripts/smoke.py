@@ -1,5 +1,6 @@
 """Check the normal launch entry point without contacting Telegram."""
 
+import argparse
 import json
 import os
 import signal
@@ -13,9 +14,11 @@ from urllib.request import urlopen
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def main() -> None:
+def main(root: Path = ROOT, *, portable: bool = False) -> None:
     windows = os.name == "nt"
     command = ["cmd.exe", "/d", "/c", "run.bat"] if windows else ["./run.sh"]
+    if portable:
+        command = ["cmd.exe", "/d", "/c", "Start.bat", "--non-interactive"]
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
@@ -23,7 +26,7 @@ def main() -> None:
     env = {**os.environ, "CASIK_PORT": str(port), "SKIP_TELEGRAM_CHECK": "1"}
     with subprocess.Popen(
         command,
-        cwd=ROOT,
+        cwd=root,
         env=env,
         creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if windows else 0,
         start_new_session=not windows,
@@ -69,4 +72,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--portable", type=Path)
+    args = parser.parse_args()
+    main(args.portable or ROOT, portable=args.portable is not None)

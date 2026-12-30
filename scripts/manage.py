@@ -35,10 +35,22 @@ def install(args: argparse.Namespace) -> int:
         cwd=ROOT,
         check=True,
     )
+    configure(args.non_interactive, no_tunnel=args.no_tunnel, full=args.full)
+    if not args.non_interactive and os.environ.get("SKIP_TELEGRAM_CHECK") != "1":
+        subprocess.run(
+            [str(PYTHON), "-m", "backend.app.main", "doctor", "--if-configured"],
+            cwd=ROOT,
+            check=False,
+        )
+    print("Зависимости установлены. Запустите run.bat или ./run.sh.")
+    return 0
+
+
+def configure(non_interactive: bool, *, no_tunnel: bool, full: bool) -> None:
     config = ROOT / ".env"
     if not config.exists():
         token = os.environ.get("BOT_TOKEN", "")
-        if not token and not args.non_interactive:
+        if not token and not non_interactive:
             token = getpass.getpass("BOT_TOKEN (Enter для локального запуска без бота): ").strip()
         if token:
             token = valid_token(token)
@@ -48,20 +60,12 @@ def install(args: argparse.Namespace) -> int:
             print("Существующий .env сохранён.")
         else:
             with os.fdopen(fd, "w", encoding="utf-8") as stream:
-                tunnel = "off" if args.no_tunnel else "auto"
-                mode = "full" if args.full else "lite"
+                tunnel = "off" if no_tunnel else "auto"
+                mode = "full" if full else "lite"
                 stream.write(
                     f"BOT_TOKEN={token}\nPUBLIC_URL=\nTG_PROXY=\nCASIK_PORT=8000\n"
                     f"TUNNEL_PROVIDER={tunnel}\nCASIK_MODE={mode}\n"
                 )
-    if not args.non_interactive and os.environ.get("SKIP_TELEGRAM_CHECK") != "1":
-        subprocess.run(
-            [str(PYTHON), "-m", "backend.app.main", "doctor", "--if-configured"],
-            cwd=ROOT,
-            check=False,
-        )
-    print("Зависимости установлены. Запустите run.bat или ./run.sh.")
-    return 0
 
 
 def main() -> int:
@@ -75,10 +79,16 @@ def main() -> int:
     installer.add_argument("--no-tunnel", action="store_true")
     commands.add_parser("start", help="запустить casik в текущей консоли")
     commands.add_parser("doctor", help="проверить маршруты Telegram Bot API")
+    portable = commands.add_parser("portable", help="настроить и запустить портативную сборку")
+    portable.add_argument("--non-interactive", action="store_true")
     args = parser.parse_args()
     try:
         if args.command == "install":
             return install(args)
+        if args.command == "portable":
+            configure(args.non_interactive, no_tunnel=False, full=False)
+            os.environ["CASIK_MODE"] = "lite"
+            return subprocess.call([sys.executable, "-m", "backend.app.main", "start"], cwd=ROOT)
         if not PYTHON.is_file():
             raise ValueError("Сначала запустите install.bat или ./install.sh.")
         return subprocess.call(
