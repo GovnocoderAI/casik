@@ -45,3 +45,4 @@ run.bat
 - [Контракты API и WebSocket](docs/api.md)
 - [Алгоритм проверки результатов](docs/fairness.md)
 - [Архитектурные решения](docs/DECISIONS.md)
+- [Статус приёмочных проверок](docs/acceptance.md)
