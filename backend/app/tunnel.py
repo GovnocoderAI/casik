@@ -11,10 +11,16 @@ from urllib.parse import urlsplit
 
 logger = logging.getLogger("casik")
 QUICK_URL = re.compile(rb"https://[a-z0-9-]+\.trycloudflare\.com\b")
+TUNNELMOLE_URL = re.compile(rb"https://[a-z0-9-]+\.tunnelmole\.net(?=[/\s]|$)")
 
 
 def parse_cloudflared(line: bytes) -> str | None:
     match = QUICK_URL.search(line)
+    return match.group().decode("ascii") if match else None
+
+
+def parse_tunnelmole(line: bytes) -> str | None:
+    match = TUNNELMOLE_URL.search(line)
     return match.group().decode("ascii") if match else None
 
 
@@ -41,15 +47,16 @@ async def capture_url(process, found, parse_url) -> None:
 
 
 @asynccontextmanager
-async def tunnel_process(provider: str, args: list[str], parse_url):
+async def tunnel_process(provider: str, args: list[str], parse_url, *, settings: dict[str, str] | None = None):
     executable = shutil.which(provider)
     if executable is None:
         logger.info("%s не найден в PATH.", provider)
         yield None
         return
     # Tunnel clients need system and provider settings, never casik credentials.
-    excluded = {"BOT_TOKEN", "DATABASE_URL", "REDIS_URL", "TG_PROXY", "TG_API_BASE"}
+    excluded = {"BOT_TOKEN", "DATABASE_URL", "REDIS_URL", "TG_PROXY", "TG_API_BASE", "CASIK_SESSION_SECRET"}
     env = {key: value for key, value in os.environ.items() if key.upper() not in excluded}
+    env.update(settings or {})
     try:
         process = await asyncio.create_subprocess_exec(
             executable, *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
@@ -70,6 +77,12 @@ async def tunnel_process(provider: str, args: list[str], parse_url):
             logger.info("Mini App: %s", url)
         yield url
     finally:
+        if os.name == "nt" and provider.endswith(".cmd") and process.returncode is None:
+            cleanup = await asyncio.create_subprocess_exec(
+                "taskkill.exe", "/PID", str(process.pid), "/T", "/F",
+                stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
+            )
+            await cleanup.wait()
         if process.returncode is None:
             try:
                 process.terminate()
@@ -95,3 +108,8 @@ def ngrok_tunnel(port: int):
         "ngrok", ["http", f"http://127.0.0.1:{port}", "--log=stdout", "--log-format=json"],
         parse_ngrok,
     )
+
+
+def tunnelmole_tunnel(port: int):
+    provider = "tmole.cmd" if os.name == "nt" else "tmole"
+    return tunnel_process(provider, [str(port)], parse_tunnelmole, settings={"TUNNELMOLE_TELEMETRY": "0"})

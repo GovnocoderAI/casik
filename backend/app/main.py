@@ -39,7 +39,7 @@ from backend.app.miniapp import router as miniapp_api
 from backend.app.player_bot import player_router
 from backend.app.storage import STORAGE_ERRORS, Storage, open_storage
 from backend.app.supervisor import run_full
-from backend.app.tunnel import ngrok_tunnel, quick_tunnel
+from backend.app.tunnel import ngrok_tunnel, quick_tunnel, tunnelmole_tunnel
 
 ROOT = Path(__file__).resolve().parents[2]
 WEB = ROOT / "frontend" / "public"
@@ -308,7 +308,7 @@ async def run_published_bot(
     if verified:
         await poll(token, verified, stop, storage)
         return
-    providers = {"cloudflared": quick_tunnel, "ngrok": ngrok_tunnel}
+    providers = {"cloudflared": quick_tunnel, "ngrok": ngrok_tunnel, "tunnelmole": tunnelmole_tunnel}
     candidates = providers if provider == "auto" else (provider,)
     for name in candidates:
         if stop.is_set():

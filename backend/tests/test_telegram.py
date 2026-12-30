@@ -23,6 +23,7 @@ from backend.app.main import (
     verify_public_url,
     watch,
 )
+from backend.app.tunnel import parse_tunnelmole
 
 
 class FakeSession(BaseSession):
@@ -51,6 +52,14 @@ class FakeSession(BaseSession):
 
 
 class TelegramTests(IsolatedAsyncioTestCase):
+    def test_tunnelmole_parser_accepts_only_expected_https_host(self) -> None:
+        self.assertEqual(
+            parse_tunnelmole(b"https://casik-free.tunnelmole.net is forwarding to localhost:8000\n"),
+            "https://casik-free.tunnelmole.net",
+        )
+        self.assertIsNone(parse_tunnelmole(b"https://casik-free.tunnelmole.net.example.org\n"))
+        self.assertIsNone(parse_tunnelmole(b"http://casik-free.tunnelmole.net\n"))
+
     async def test_start_reply(self) -> None:
         transport = FakeSession()
         bot = Bot("123:test_token", session=transport)
