@@ -106,7 +106,7 @@ class TelegramTests(IsolatedAsyncioTestCase):
             finally:
                 active = None
 
-        async def run(bot, shutdown):
+        async def run(bot, shutdown, wallet):
             if active == "direct":
                 raise TimeoutError
             shutdown.set()
@@ -141,7 +141,7 @@ class TelegramTests(IsolatedAsyncioTestCase):
             patch("backend.app.main.wait_or_stop"),
         ):
             await run_telegram("123:test_token", primary, 8000, stop)
-        polling.assert_awaited_once_with("123:test_token", tunnel_url, stop)
+        polling.assert_awaited_once_with("123:test_token", tunnel_url, stop, None)
 
     async def test_auto_releases_rejected_provider_before_next_attempt(self) -> None:
         stop = asyncio.Event()
@@ -168,7 +168,7 @@ class TelegramTests(IsolatedAsyncioTestCase):
         ):
             await run_telegram("123:test_token", None, 8000, stop)
         self.assertEqual(events, [("open", first), ("close", first), ("open", second), ("close", second)])
-        polling.assert_awaited_once_with("123:test_token", second, stop)
+        polling.assert_awaited_once_with("123:test_token", second, stop, None)
 
     async def test_public_check_rejects_warning_page_even_when_health_passes(self) -> None:
         app = web.Application()

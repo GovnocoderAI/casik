@@ -3,6 +3,10 @@
 !backend/
 !backend/app/
 !backend/app/*.py
+!backend/alembic/
+!backend/alembic/env.py
+!backend/alembic/versions/
+!backend/alembic/versions/*.py
 !frontend/
 !frontend/public/
 !frontend/public/**

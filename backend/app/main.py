@@ -22,7 +22,7 @@ from aiogram.exceptions import (
     TelegramNetworkError,
     TelegramUnauthorizedError,
 )
-from aiogram.filters import CommandStart
+from aiogram.filters import Command, CommandStart
 from aiogram.types import BotCommand, MenuButtonWebApp, Message, User, WebAppInfo
 from aiohttp import ClientError, ClientSession, ClientTimeout
 from dotenv import load_dotenv
@@ -34,6 +34,7 @@ from python_socks import ProxyConnectionError, ProxyError, ProxyTimeoutError
 from backend.app.storage import STORAGE_ERRORS, open_storage
 from backend.app.supervisor import run_full
 from backend.app.tunnel import ngrok_tunnel, quick_tunnel
+from backend.app.wallet import Wallet
 
 ROOT = Path(__file__).resolve().parents[2]
 WEB = ROOT / "frontend" / "public"
@@ -151,12 +152,23 @@ async def doctor(token: str) -> int:
     return 0 if working else 1
 
 
-def dispatcher() -> Dispatcher:
+def dispatcher(wallet: Wallet | None = None) -> Dispatcher:
     router = Router()
 
     @router.message(CommandStart())
     async def start(message: Message) -> None:
+        if wallet is not None and message.from_user is not None:
+            user = message.from_user
+            await wallet.register(user.id, user.first_name, user.username)
         await message.answer(f"Добро пожаловать в casik!\n\n{DISCLAIMER}")
+
+    if wallet is not None:
+        @router.message(Command("balance"))
+        async def balance(message: Message) -> None:
+            if message.from_user is None or message.chat.type != "private":
+                return
+            amount = await wallet.balance(message.from_user.id)
+            await message.answer("Сначала отправь /start." if amount is None else f"Баланс: {amount:,} RC.")
 
     result = Dispatcher()
     result.include_router(router)
@@ -190,8 +202,8 @@ async def watch(bot: Bot, stop: asyncio.Event) -> None:
             failures = 0
 
 
-async def run_route(bot: Bot, stop: asyncio.Event) -> None:
-    dp = dispatcher()
+async def run_route(bot: Bot, stop: asyncio.Event, wallet: Wallet | None = None) -> None:
+    dp = dispatcher(wallet)
     polling = asyncio.create_task(dp.start_polling(
         bot, handle_signals=False, close_bot_session=False, handle_as_tasks=False
     ))
@@ -242,16 +254,16 @@ async def verify_public_url(url: str) -> bool:
         return False
 
 
-async def run_telegram(token: str, url: str | None, port: int, stop: asyncio.Event) -> None:
+async def run_telegram(token: str, url: str | None, port: int, stop: asyncio.Event, wallet=None) -> None:
     async with configured_core():
-        await run_published_bot(token, url, port, stop)
+        await run_published_bot(token, url, port, stop, wallet)
 
 
-async def run_published_bot(token: str, url: str | None, port: int, stop: asyncio.Event) -> None:
+async def run_published_bot(token: str, url: str | None, port: int, stop: asyncio.Event, wallet) -> None:
     provider = os.environ.get("TUNNEL_PROVIDER", "off")
     verified = await verified_menu_url(url, stop)
     if verified:
-        await poll(token, verified, stop)
+        await poll(token, verified, stop, wallet)
         return
     providers = {"cloudflared": quick_tunnel, "ngrok": ngrok_tunnel}
     candidates = providers if provider == "auto" else (provider,)
@@ -262,9 +274,9 @@ async def run_published_bot(token: str, url: str | None, port: int, stop: asynci
             continue
         async with providers[name](port) as tunnel_url:
             if verified := await verified_menu_url(tunnel_url, stop):
-                await poll(token, verified, stop)
+                await poll(token, verified, stop, wallet)
                 return
-    await poll(token, None, stop)
+    await poll(token, None, stop, wallet)
 
 
 @asynccontextmanager
@@ -337,7 +349,7 @@ async def verified_menu_url(url: str | None, stop: asyncio.Event) -> str | None:
     return None
 
 
-async def poll(token: str, url: str | None, stop: asyncio.Event) -> None:
+async def poll(token: str, url: str | None, stop: asyncio.Event, wallet: Wallet | None = None) -> None:
     while not stop.is_set():
         for route in await routes():
             if stop.is_set():
@@ -358,7 +370,7 @@ async def poll(token: str, url: str | None, stop: asyncio.Event) -> None:
                     if stop.is_set():
                         return
                     logger.info("Бот @%s подключён: %s", user.username, route.name)
-                    await run_route(bot, stop)
+                    await run_route(bot, stop, wallet)
             except TelegramUnauthorizedError:
                 logger.error("Telegram отклонил BOT_TOKEN.")
                 return
@@ -375,7 +387,7 @@ def create_app(token: str = "", url: str | None = None, port: int = 8000) -> Fas
         async with open_storage(ROOT) as storage:
             app.state.storage = storage
             stop = asyncio.Event()
-            task = asyncio.create_task(run_telegram(token, url, port, stop)) if token else None
+            task = asyncio.create_task(run_telegram(token, url, port, stop, storage.wallet)) if token else None
             try:
                 yield
             finally:
@@ -472,7 +484,7 @@ async def run_service(role: str, token: str, url: str | None, port: int) -> int:
                     if not stop.is_set():
                         await storage.ready()
             elif token:
-                await run_telegram(token, url, port, stop)
+                await run_telegram(token, url, port, stop, storage.wallet)
             else:
                 logger.info("Бот отключён: BOT_TOKEN не задан или пропущена проверка Telegram.")
                 await stop.wait()
