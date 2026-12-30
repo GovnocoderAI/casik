@@ -14,6 +14,7 @@ from aiogram.types import (
 
 from backend.app.bot_locale import text
 from backend.app.dice import Dice, DiceBet
+from backend.app.plinko import PlinkoBet, path
 from backend.app.roulette import RouletteBet
 from backend.app.slots import SlotsBet, grid
 
@@ -103,7 +104,31 @@ def dice_router(dice: Dice) -> Router:
                                   f"Slots: {bet.stake:,} RC, 20 paylines.")
                              + f"\nCommitment: {proof.commitment}", reply_markup=keyboard)
 
-    @router.callback_query(F.data.startswith("d:") | F.data.startswith("r:") | F.data.startswith("s:"))
+    @router.message(Command("plinko"))
+    async def plinko(message: Message, command: CommandObject, language: str = "ru") -> None:
+        if message.chat.type != "private" or message.from_user is None:
+            return
+        try:
+            stake, rows, risk = (command.args or "").lower().split()
+            bet = PlinkoBet(int(stake), int(rows), risk)
+            proof = await dice.fairness.active(message.from_user.id)
+        except ValueError:
+            await message.answer(text(language, "Пример: /plinko 100 12 medium. Ряды: 8–16; риск: low, medium или high.",
+                                      "Example: /plinko 100 12 medium. Rows: 8–16; risk: low, medium or high."))
+            return
+        except LookupError:
+            await message.answer(text(language, "Сначала отправь /start.", "Send /start first."))
+            return
+        callback = f"p:{UUID(proof.id).hex}:{bet.stake}:{bet.rows}:{bet.risk[0]}:{uuid4().hex[:12]}"
+        keyboard = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(
+            text=text(language, "Подтвердить ставку", "Confirm bet"), callback_data=callback,
+        )]])
+        await message.answer(text(
+            language, f"Plinko: {bet.stake:,} RC, рядов: {bet.rows}, риск: {bet.risk}. Максимум: {bet.winning_payout:,} RC.",
+            f"Plinko: {bet.stake:,} RC, {bet.rows} rows, {bet.risk} risk. Maximum: {bet.winning_payout:,} RC.",
+        ) + f"\nCommitment: {proof.commitment}", reply_markup=keyboard)
+
+    @router.callback_query(F.data.regexp(r"^[drsp]:"))
     async def confirm(query: CallbackQuery) -> None:
         message = query.message
         if not isinstance(message, Message) or message.chat.type != "private" or message.chat.id != query.from_user.id:
@@ -121,6 +146,9 @@ def dice_router(dice: Dice) -> Router:
                 bet = RouletteBet(int(stake), choice)
             elif game == "s" and not terms:
                 bet = SlotsBet(int(stake))
+            elif game == "p":
+                rows, risk = terms
+                bet = PlinkoBet(int(stake), int(rows), {"l": "low", "m": "medium", "h": "high"}[risk])
             else:
                 side, chance = terms
                 bet = DiceBet(int(stake), {"u": "under", "o": "over"}[side], int(chance))
@@ -132,7 +160,11 @@ def dice_router(dice: Dice) -> Router:
             await query.answer(text(language, "Ставка недоступна. Проверь баланс.", "Bet unavailable. Check your balance."))
             return
         await query.answer()
-        board = "\n".join(" ".join(SYMBOLS[symbol] for symbol in row) for row in grid(result.roll)) if game == "s" else ""
+        board = ""
+        if isinstance(bet, SlotsBet):
+            board = "\n".join(" ".join(SYMBOLS[symbol] for symbol in row) for row in grid(result.roll))
+        if isinstance(bet, PlinkoBet):
+            board = path(result.roll, bet.rows).replace("L", "↙").replace("R", "↘")
         outcome = board or text(language, f"Число: {result.roll:02}.", f"Roll: {result.roll:02}.")
         reply = outcome + "\n" + text(
             language,

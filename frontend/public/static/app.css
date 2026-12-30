@@ -46,3 +46,12 @@ input, select, button {
 button { cursor: pointer; }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 [hidden] { display: none !important; }
+#plinko-path { display: flex; flex-wrap: wrap; gap: 0.25rem; color: #67e8f9; }
+#plinko-path span { animation: path-step 160ms ease-out both; }
+@keyframes path-step {
+  from { opacity: 0; transform: translateY(-0.5rem); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  #plinko-path span { animation: none; }
+}

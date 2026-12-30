@@ -68,9 +68,18 @@ function showTerms() {
   const stake = Number(form.elements.stake.value);
   const roulette = form.elements.game.value === "roulette";
   const slots = form.elements.game.value === "slots";
+  const plinko = form.elements.game.value === "plinko";
   form.elements.stake.step = slots ? "100" : "1";
-  for (const label of form.querySelectorAll("[data-dice]")) label.hidden = roulette || slots;
+  for (const label of form.querySelectorAll("[data-dice]")) label.hidden = roulette || slots || plinko;
   form.querySelector("[data-roulette]").hidden = !roulette;
+  for (const label of form.querySelectorAll("[data-plinko]")) label.hidden = !plinko;
+  for (const label of form.querySelectorAll("[data-dice], [data-plinko], [data-roulette]")) {
+    label.querySelector("input, select").disabled = label.hidden;
+  }
+  if (plinko) {
+    document.querySelector("#dice-terms").textContent = "Сервер рассчитывает путь. Высокий риск повышает выплаты в крайних карманах.";
+    return;
+  }
   if (slots) {
     document.querySelector("#dice-terms").textContent = "20 линий, ставки кратны 100 RC. ⭐ — wild, 💎 — scatter.";
     return;
@@ -103,6 +112,7 @@ form.addEventListener("submit", async (event) => {
       let parameters = {};
       if (game === "roulette") parameters = { choice: form.elements.choice.value };
       if (game === "dice") parameters = { side: form.elements.side.value, chance: Number(form.elements.chance.value) };
+      if (game === "plinko") parameters = { rows: Number(form.elements.rows.value), risk: form.elements.risk.value };
       pending = {
         key: crypto.randomUUID(),
         path: `/games/${game}/bets`,
@@ -116,7 +126,18 @@ form.addEventListener("submit", async (event) => {
     pending = null;
     document.querySelector("#wallet").textContent = `Баланс: ${played.balance} RC`;
     const symbols = { A: "🍒", B: "🍋", C: "🍇", D: "🔔", X: "⭐", S: "💎" };
-    const outcome = played.grid ? played.grid.map((row) => row.map((cell) => symbols[cell]).join(" ")).join("\n") : `Число: ${played.roll}`;
+    let outcome = played.grid ? played.grid.map((row) => row.map((cell) => symbols[cell]).join(" ")).join("\n") : `Число: ${played.roll}`;
+    const animation = document.querySelector("#plinko-path");
+    animation.replaceChildren();
+    if (played.path) {
+      outcome = `Карман: ${played.pocket}\nПуть: ${played.path}`;
+      [...played.path].forEach((direction, index) => {
+        const step = document.createElement("span");
+        step.textContent = direction === "L" ? "↙" : "↘";
+        step.style.animationDelay = `${index * 75}ms`;
+        animation.append(step);
+      });
+    }
     result.textContent = `${outcome}\nВыплата: ${played.payout} RC\nSeed ID: ${played.seed_id}\nNonce: ${played.nonce}`;
     telegram?.HapticFeedback?.notificationOccurred(played.payout === "0" ? "warning" : "success");
   } catch (error) {
@@ -126,7 +147,7 @@ form.addEventListener("submit", async (event) => {
       try { await refreshQuote(); } catch { /* Keep the previous commitment visible. */ }
     }
   } finally {
-    for (const input of form.querySelectorAll("input, select")) input.disabled = Boolean(pending);
+    for (const input of form.querySelectorAll("input, select")) input.disabled = Boolean(pending || input.closest("[hidden]"));
     button.disabled = false;
     button.textContent = pending ? "Повторить отправку" : "Подтвердить ставку";
   }

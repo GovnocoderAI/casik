@@ -255,6 +255,7 @@ async def configure_menu(bot: Bot, url: str | None) -> None:
         BotCommand(command="dice", description="Игра Dice"),
         BotCommand(command="roulette", description="Европейская рулетка"),
         BotCommand(command="slots", description="Слоты на 20 линий"),
+        BotCommand(command="plinko", description="Plinko: 8–16 рядов"),
         BotCommand(command="top", description="Лидерборды"),
         BotCommand(command="settings", description="Выбрать язык"),
         BotCommand(command="fair", description="Проверяемая честность"),

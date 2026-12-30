@@ -13,7 +13,8 @@ import jwt
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
-from backend.app.dice import DiceBet
+from backend.app.dice import DiceBet, InstantBet
+from backend.app.plinko import PlinkoBet, path
 from backend.app.roulette import RouletteBet
 from backend.app.slots import SlotsBet, grid
 
@@ -43,6 +44,11 @@ class Stake(SlotsStake):
 
 class RouletteStake(SlotsStake):
     choice: str = Field(max_length=5)
+
+
+class PlinkoStake(SlotsStake):
+    rows: int = Field(strict=True, ge=8, le=16)
+    risk: Literal["low", "medium", "high"]
 
 
 def telegram_player(init_data: str, bot_token: str, now: int) -> Player:
@@ -131,6 +137,7 @@ async def leaderboard(
 @router.get("/games/dice")
 @router.get("/games/roulette")
 @router.get("/games/slots")
+@router.get("/games/plinko")
 async def dice_quote(request: Request, response: Response, user_id: int = Depends(identity)):
     proof = await request.app.state.storage.fairness.active(user_id)
     response.headers["Cache-Control"] = "no-store"
@@ -173,7 +180,19 @@ async def play_slots(
     return await settle(request, user_id, idempotency_key, body.seed_id, bet)
 
 
-async def settle(request: Request, user_id: int, key: UUID, seed_id: UUID, bet: DiceBet | RouletteBet | SlotsBet):
+@router.post("/games/plinko/bets")
+async def play_plinko(
+    body: PlinkoStake, request: Request, idempotency_key: Annotated[UUID, Header(alias="Idempotency-Key")],
+    user_id: int = Depends(identity),
+):
+    try:
+        bet = PlinkoBet(int(body.stake_rc), body.rows, body.risk)
+    except ValueError as error:
+        raise HTTPException(422, "Invalid Plinko parameters") from error
+    return await settle(request, user_id, idempotency_key, body.seed_id, bet)
+
+
+async def settle(request: Request, user_id: int, key: UUID, seed_id: UUID, bet: InstantBet):
     try:
         result = await request.app.state.storage.dice.play(user_id, f"miniapp:{key}", str(seed_id), bet)
     except (ValueError, LookupError) as error:
@@ -183,6 +202,9 @@ async def settle(request: Request, user_id: int, key: UUID, seed_id: UUID, bet: 
     payload = asdict(result)
     if isinstance(bet, SlotsBet):
         payload["grid"] = grid(result.roll)
+    if isinstance(bet, PlinkoBet):
+        payload["path"] = path(result.roll, bet.rows)
+        payload["pocket"] = result.roll.bit_count()
     for field in ("balance", "payout", "nonce"):
         payload[field] = str(payload[field])
     return payload

@@ -32,7 +32,8 @@ class Leaderboards:
                 transactions.c.created_at >= int(start.timestamp()),
                 transactions.c.created_at < int((start + timedelta(days=7)).timestamp()),
                 transactions.c.game.is_not(None),
-                transactions.c.type.in_(("dice_bet", "dice_payout", "roulette_bet", "roulette_payout", "slots_bet", "slots_payout")),
+                transactions.c.type.in_(("dice_bet", "dice_payout", "roulette_bet", "roulette_payout",
+                                         "slots_bet", "slots_payout", "plinko_bet", "plinko_payout")),
             )
             if self.database.dialect.name == "sqlite":
                 query = base.join(transactions, transactions.c.user_id == users.c.telegram_id).add_columns(

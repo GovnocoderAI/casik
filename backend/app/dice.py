@@ -9,8 +9,9 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from backend.app.database import write_transaction
 from backend.app.fairness import DRAW_SPACE
 from backend.app.fairness_store import Fairness, RoundDraw
+from backend.app.plinko import PlinkoBet
 from backend.app.roulette import RouletteBet
-from backend.app.schema import dice_bets, roulette_bets, slots_bets, users
+from backend.app.schema import dice_bets, plinko_bets, roulette_bets, slots_bets, users
 from backend.app.slots import SlotsBet
 from backend.app.wallet import MAX_RC, Wallet
 
@@ -60,13 +61,16 @@ def uniform_roll(source: RoundDraw, size: int) -> int:
     return value % size
 
 
+InstantBet = DiceBet | RouletteBet | SlotsBet | PlinkoBet
+
+
 class Dice:
     def __init__(self, database: AsyncEngine, fairness: Fairness) -> None:
         self.database = database
         self.fairness = fairness
         self.wallet = Wallet(database)
 
-    async def play(self, user_id: int, key: str, seed_id: str, bet: DiceBet | RouletteBet | SlotsBet) -> DiceResult | None:
+    async def play(self, user_id: int, key: str, seed_id: str, bet: InstantBet) -> DiceResult | None:
         if not key or len(key) > 128:
             raise ValueError("Invalid game request key")
         if isinstance(bet, RouletteBet):
@@ -75,6 +79,9 @@ class Dice:
         elif isinstance(bet, SlotsBet):
             table, game, size = slots_bets, "slots", 100_000
             parameters = {}
+        elif isinstance(bet, PlinkoBet):
+            table, game, size = plinko_bets, "plinko", 1 << bet.rows
+            parameters = {"rows": bet.rows, "risk": bet.risk}
         else:
             table, game, size = dice_bets, "dice", 100
             parameters = {"side": bet.side, "chance": bet.chance}
