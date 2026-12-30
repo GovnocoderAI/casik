@@ -33,6 +33,7 @@ from python_socks import ProxyConnectionError, ProxyError, ProxyTimeoutError
 
 from backend.app.fairness_api import router as fairness_api
 from backend.app.fairness_bot import fairness_router
+from backend.app.player_bot import player_router
 from backend.app.storage import STORAGE_ERRORS, Storage, open_storage
 from backend.app.supervisor import run_full
 from backend.app.tunnel import ngrok_tunnel, quick_tunnel
@@ -176,6 +177,7 @@ def dispatcher(storage: Storage | None = None) -> Dispatcher:
     result.include_router(router)
     if storage is not None:
         result.include_router(fairness_router(storage.fairness))
+        result.include_router(player_router(storage.wallet))
     return result
 
 
@@ -227,6 +229,8 @@ async def configure_menu(bot: Bot, url: str | None) -> None:
     await bot.set_my_commands([
         BotCommand(command="start", description="Открыть casik"),
         BotCommand(command="balance", description="Баланс RC"),
+        BotCommand(command="profile", description="Профиль игрока"),
+        BotCommand(command="rescue", description="Спасательный круг"),
         BotCommand(command="fair", description="Проверяемая честность"),
         BotCommand(command="verify", description="Проверить раскрытый seed"),
     ])

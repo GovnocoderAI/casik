@@ -54,6 +54,12 @@ class Wallet:
     async def rescue(self, user_id: int, key: str) -> int | None:
         return await self.apply(user_id, RESCUE_REWARD, key, "rescue")
 
+    async def profile(self, user_id: int):
+        async with self.engine.connect() as connection:
+            return (await connection.execute(select(
+                users.c.first_name, users.c.balance, users.c.level, users.c.xp,
+            ).where(users.c.telegram_id == user_id))).one_or_none()
+
     async def apply(self, user_id: int, amount: int, key: str, operation: str) -> int | None:
         if not key or len(key) > 128:
             raise ValueError("Invalid wallet request key")
