@@ -30,3 +30,18 @@ h1 {
 
 .label { color: #67e8f9; }
 footer { color: #ddd6fe; }
+
+a { color: #67e8f9; }
+form { display: grid; gap: 1rem; }
+label { display: grid; gap: 0.25rem; }
+input, button {
+  font: inherit;
+  color: inherit;
+  background: #120b22;
+  border: 1px solid #8b5cf6;
+  border-radius: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  min-width: 0;
+}
+button { cursor: pointer; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; }

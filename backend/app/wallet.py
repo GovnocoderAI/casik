@@ -1,15 +1,14 @@
 """Atomic balance mutations and their append-only RC ledger."""
 
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
 from time import time
 from uuid import uuid4
 
 from sqlalchemy import insert, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
-from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncEngine
 
+from backend.app.database import write_transaction
 from backend.app.schema import transactions, users, wallet_commands
 
 START_BALANCE = 10_000
@@ -24,20 +23,13 @@ class Wallet:
         self.sqlite = engine.dialect.name == "sqlite"
         self.insert_once = sqlite_insert if self.sqlite else pg_insert
 
-    @asynccontextmanager
-    async def write(self) -> AsyncIterator[AsyncConnection]:
-        async with self.engine.begin() as connection:
-            if self.sqlite:
-                await connection.exec_driver_sql("BEGIN IMMEDIATE")
-            yield connection
-
     async def balance(self, user_id: int) -> int | None:
         async with self.engine.connect() as connection:
             return await connection.scalar(select(users.c.balance).where(users.c.telegram_id == user_id))
 
     async def register(self, user_id: int, first_name: str, username: str | None = None) -> int:
         now = int(time())
-        async with self.write() as connection:
+        async with write_transaction(self.engine) as connection:
             created = await connection.scalar(
                 self.insert_once(users).values(
                     telegram_id=user_id, first_name=first_name, username=username,
@@ -68,7 +60,7 @@ class Wallet:
         now = int(time())
         target = users.c.telegram_id == user_id
         request = (wallet_commands.c.user_id == user_id, wallet_commands.c.request_key == key)
-        async with self.write() as connection:
+        async with write_transaction(self.engine) as connection:
             owner = await connection.scalar(select(users.c.telegram_id).where(target).with_for_update())
             if owner is None:
                 raise LookupError("Unknown wallet")

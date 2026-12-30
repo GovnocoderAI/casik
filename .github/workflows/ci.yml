@@ -57,7 +57,7 @@ jobs:
           grep -q 'api .*PID' full-smoke.log
           grep -q 'bot .*PID' full-smoke.log
           grep -q 'worker .*PID' full-smoke.log
-      - run: .venv/bin/python -m unittest discover -s backend/tests -p test_wallet.py
+      - run: .venv/bin/python -m unittest discover -s backend/tests
   compose:
     runs-on: ubuntu-latest
     env:

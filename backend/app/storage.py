@@ -12,6 +12,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from backend.app.database import open_database
+from backend.app.fairness_store import Fairness
 from backend.app.wallet import Wallet
 
 STORAGE_ERRORS = (SQLAlchemyError, RedisError, OSError, TimeoutError)
@@ -22,6 +23,7 @@ class Storage:
         self.database = database
         self.cache = cache
         self.wallet = Wallet(database)
+        self.fairness = Fairness(database)
 
     async def ready(self) -> None:
         async with self.database.connect() as connection:

@@ -14,6 +14,14 @@ from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 MIGRATION_LOCK = 410_233_119
 
 
+@asynccontextmanager
+async def write_transaction(engine: AsyncEngine):
+    async with engine.begin() as connection:
+        if engine.dialect.name == "sqlite":
+            await connection.exec_driver_sql("BEGIN IMMEDIATE")
+        yield connection
+
+
 def upgrade(connection: Connection) -> None:
     config = Config()
     config.set_main_option("script_location", str(Path(__file__).resolve().parents[1] / "alembic"))

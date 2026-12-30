@@ -42,3 +42,29 @@ wallet_commands = sa.Table(
     sa.Column("amount", sa.BigInteger, nullable=False),
     sa.Column("balance_after", sa.BigInteger),
 )
+
+fairness_seeds = sa.Table(
+    "fairness_seeds", metadata,
+    sa.Column("id", sa.String(36), primary_key=True),
+    sa.Column("user_id", sa.BigInteger, sa.ForeignKey("users.telegram_id"), nullable=False, index=True),
+    sa.Column("server_seed", sa.String(64), nullable=False),
+    sa.Column("commitment", sa.String(64), nullable=False),
+    sa.Column("client_seed", sa.String(128), nullable=False),
+    sa.Column("next_nonce", sa.BigInteger, nullable=False),
+    sa.Column("pending_rounds", sa.BigInteger, nullable=False),
+    sa.Column("revealed_at", sa.BigInteger),
+    sa.CheckConstraint("next_nonce >= 0 AND pending_rounds >= 0", name="ck_fairness_counters"),
+)
+
+player_fairness = sa.Table(
+    "player_fairness", metadata,
+    sa.Column("user_id", sa.BigInteger, sa.ForeignKey("users.telegram_id"), primary_key=True, autoincrement=False),
+    sa.Column("active_seed_id", sa.String(36), sa.ForeignKey("fairness_seeds.id"), nullable=False),
+)
+
+fairness_rounds = sa.Table(
+    "fairness_rounds", metadata,
+    sa.Column("seed_id", sa.String(36), sa.ForeignKey("fairness_seeds.id"), primary_key=True),
+    sa.Column("nonce", sa.BigInteger, primary_key=True, autoincrement=False),
+    sa.Column("finished", sa.Boolean, nullable=False),
+)

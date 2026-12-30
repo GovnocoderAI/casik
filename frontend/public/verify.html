@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Проверка результата · casik</title>
+    <link rel="stylesheet" href="/static/app.css">
+    <script src="/static/verify.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <a href="/">← casik</a>
+      <h2>Проверить результат</h2>
+      <p>Укажи ID раскрытого seed и nonce, чтобы браузер самостоятельно вычислил результат.</p>
+      <form>
+        <label>ID seed <input name="seed" required maxlength="36"></label>
+        <label>Commitment до ставки (необязательно) <input name="commitment" pattern="[a-fA-F0-9]{64}" maxlength="64"></label>
+        <label>Nonce <input name="nonce" required inputmode="numeric" pattern="[0-9]+" maxlength="19"></label>
+        <label>Cursor <input name="cursor" required inputmode="numeric" pattern="[0-9]+" maxlength="19" value="0"></label>
+        <button type="submit">Проверить</button>
+      </form>
+      <pre id="proof" aria-live="polite"></pre>
+    </main>
+    <footer>Это симулятор. RC — виртуальные очки без денежной ценности. Проект создан для развлечения и изучения механик.</footer>
+  </body>
+</html>

@@ -48,7 +48,11 @@ def main() -> None:
                 assert b"<h1>casik</h1>" in response.read()
             with urlopen(base + "/static/app.css", timeout=2) as response:
                 assert response.headers.get_content_type() == "text/css"
-            print("casik smoke: /health, / and /static/app.css passed", flush=True)
+            with urlopen(base + "/verify", timeout=2) as response:
+                assert b"/static/verify.js" in response.read()
+            with urlopen(base + "/static/verify.js", timeout=2) as response:
+                assert b"crypto.subtle.sign" in response.read()
+            print("casik smoke: /health, /, /verify and static assets passed", flush=True)
         finally:
             if process.poll() is None:
                 if windows:

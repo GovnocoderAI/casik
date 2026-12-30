@@ -31,10 +31,11 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from python_socks import ProxyConnectionError, ProxyError, ProxyTimeoutError
 
-from backend.app.storage import STORAGE_ERRORS, open_storage
+from backend.app.fairness_api import router as fairness_api
+from backend.app.fairness_bot import fairness_router
+from backend.app.storage import STORAGE_ERRORS, Storage, open_storage
 from backend.app.supervisor import run_full
 from backend.app.tunnel import ngrok_tunnel, quick_tunnel
-from backend.app.wallet import Wallet
 
 ROOT = Path(__file__).resolve().parents[2]
 WEB = ROOT / "frontend" / "public"
@@ -152,8 +153,9 @@ async def doctor(token: str) -> int:
     return 0 if working else 1
 
 
-def dispatcher(wallet: Wallet | None = None) -> Dispatcher:
+def dispatcher(storage: Storage | None = None) -> Dispatcher:
     router = Router()
+    wallet = storage.wallet if storage is not None else None
 
     @router.message(CommandStart())
     async def start(message: Message) -> None:
@@ -172,6 +174,8 @@ def dispatcher(wallet: Wallet | None = None) -> Dispatcher:
 
     result = Dispatcher()
     result.include_router(router)
+    if storage is not None:
+        result.include_router(fairness_router(storage.fairness))
     return result
 
 
@@ -202,8 +206,8 @@ async def watch(bot: Bot, stop: asyncio.Event) -> None:
             failures = 0
 
 
-async def run_route(bot: Bot, stop: asyncio.Event, wallet: Wallet | None = None) -> None:
-    dp = dispatcher(wallet)
+async def run_route(bot: Bot, stop: asyncio.Event, storage: Storage | None = None) -> None:
+    dp = dispatcher(storage)
     polling = asyncio.create_task(dp.start_polling(
         bot, handle_signals=False, close_bot_session=False, handle_as_tasks=False
     ))
@@ -220,7 +224,12 @@ async def run_route(bot: Bot, stop: asyncio.Event, wallet: Wallet | None = None)
 
 
 async def configure_menu(bot: Bot, url: str | None) -> None:
-    await bot.set_my_commands([BotCommand(command="start", description="Открыть casik")])
+    await bot.set_my_commands([
+        BotCommand(command="start", description="Открыть casik"),
+        BotCommand(command="balance", description="Баланс RC"),
+        BotCommand(command="fair", description="Проверяемая честность"),
+        BotCommand(command="verify", description="Проверить раскрытый seed"),
+    ])
     if url:
         await bot.set_chat_menu_button(
             menu_button=MenuButtonWebApp(text="Открыть casik", web_app=WebAppInfo(url=url))
@@ -254,16 +263,20 @@ async def verify_public_url(url: str) -> bool:
         return False
 
 
-async def run_telegram(token: str, url: str | None, port: int, stop: asyncio.Event, wallet=None) -> None:
+async def run_telegram(
+    token: str, url: str | None, port: int, stop: asyncio.Event, storage: Storage | None = None,
+) -> None:
     async with configured_core():
-        await run_published_bot(token, url, port, stop, wallet)
+        await run_published_bot(token, url, port, stop, storage)
 
 
-async def run_published_bot(token: str, url: str | None, port: int, stop: asyncio.Event, wallet) -> None:
+async def run_published_bot(
+    token: str, url: str | None, port: int, stop: asyncio.Event, storage: Storage | None,
+) -> None:
     provider = os.environ.get("TUNNEL_PROVIDER", "off")
     verified = await verified_menu_url(url, stop)
     if verified:
-        await poll(token, verified, stop, wallet)
+        await poll(token, verified, stop, storage)
         return
     providers = {"cloudflared": quick_tunnel, "ngrok": ngrok_tunnel}
     candidates = providers if provider == "auto" else (provider,)
@@ -274,9 +287,9 @@ async def run_published_bot(token: str, url: str | None, port: int, stop: asynci
             continue
         async with providers[name](port) as tunnel_url:
             if verified := await verified_menu_url(tunnel_url, stop):
-                await poll(token, verified, stop, wallet)
+                await poll(token, verified, stop, storage)
                 return
-    await poll(token, None, stop, wallet)
+    await poll(token, None, stop, storage)
 
 
 @asynccontextmanager
@@ -349,7 +362,7 @@ async def verified_menu_url(url: str | None, stop: asyncio.Event) -> str | None:
     return None
 
 
-async def poll(token: str, url: str | None, stop: asyncio.Event, wallet: Wallet | None = None) -> None:
+async def poll(token: str, url: str | None, stop: asyncio.Event, storage: Storage | None = None) -> None:
     while not stop.is_set():
         for route in await routes():
             if stop.is_set():
@@ -370,7 +383,7 @@ async def poll(token: str, url: str | None, stop: asyncio.Event, wallet: Wallet 
                     if stop.is_set():
                         return
                     logger.info("Бот @%s подключён: %s", user.username, route.name)
-                    await run_route(bot, stop, wallet)
+                    await run_route(bot, stop, storage)
             except TelegramUnauthorizedError:
                 logger.error("Telegram отклонил BOT_TOKEN.")
                 return
@@ -387,7 +400,7 @@ def create_app(token: str = "", url: str | None = None, port: int = 8000) -> Fas
         async with open_storage(ROOT) as storage:
             app.state.storage = storage
             stop = asyncio.Event()
-            task = asyncio.create_task(run_telegram(token, url, port, stop, storage.wallet)) if token else None
+            task = asyncio.create_task(run_telegram(token, url, port, stop, storage)) if token else None
             try:
                 yield
             finally:
@@ -396,6 +409,7 @@ def create_app(token: str = "", url: str | None = None, port: int = 8000) -> Fas
                     await task
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+    app.include_router(fairness_api)
     app.mount("/static", StaticFiles(directory=WEB / "static"), name="static")
 
     @app.get("/health")
@@ -413,6 +427,10 @@ def create_app(token: str = "", url: str | None = None, port: int = 8000) -> Fas
     @app.get("/")
     async def index() -> FileResponse:
         return FileResponse(WEB / "index.html")
+
+    @app.get("/verify")
+    async def verifier() -> FileResponse:
+        return FileResponse(WEB / "verify.html")
 
     return app
 
@@ -484,7 +502,7 @@ async def run_service(role: str, token: str, url: str | None, port: int) -> int:
                     if not stop.is_set():
                         await storage.ready()
             elif token:
-                await run_telegram(token, url, port, stop, storage.wallet)
+                await run_telegram(token, url, port, stop, storage)
             else:
                 logger.info("Бот отключён: BOT_TOKEN не задан или пропущена проверка Telegram.")
                 await stop.wait()
