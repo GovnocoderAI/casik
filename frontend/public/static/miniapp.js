@@ -7,6 +7,10 @@ let token;
 let quote;
 let pending;
 
+for (let pocket = 0; pocket <= 36; pocket += 1) {
+  form.elements.choice.add(new Option(String(pocket), String(pocket)));
+}
+
 async function request(path, options = {}) {
   const { body, key } = options;
   const headers = {};
@@ -33,6 +37,15 @@ async function request(path, options = {}) {
 
 function showTerms() {
   const stake = Number(form.elements.stake.value);
+  const roulette = form.elements.game.value === "roulette";
+  for (const label of form.querySelectorAll("[data-dice]")) label.hidden = roulette;
+  form.querySelector("[data-roulette]").hidden = !roulette;
+  if (roulette) {
+    const straight = /^[0-9]+$/.test(form.elements.choice.value);
+    document.querySelector("#dice-terms").textContent = form.checkValidity()
+      ? `Шанс: ${straight ? "1" : "18"} из 37. Выплата: ${stake * (straight ? 36 : 2)} RC.` : "";
+    return;
+  }
   const chance = Number(form.elements.chance.value);
   const range = form.elements.side.value === "under" ? `0–${chance - 1}` : `${100 - chance}–99`;
   document.querySelector("#dice-terms").textContent = form.checkValidity()
@@ -51,16 +64,20 @@ form.addEventListener("submit", async (event) => {
   button.disabled = true;
   try {
     if (!pending) {
+      const game = form.elements.game.value;
+      const parameters = game === "roulette" ? { choice: form.elements.choice.value } : {
+        side: form.elements.side.value, chance: Number(form.elements.chance.value),
+      };
       pending = {
         key: crypto.randomUUID(),
+        path: `/games/${game}/bets`,
         body: {
-          seed_id: quote.seed_id, stake_rc: form.elements.stake.value,
-          side: form.elements.side.value, chance: Number(form.elements.chance.value),
+          seed_id: quote.seed_id, stake_rc: form.elements.stake.value, ...parameters,
         },
       };
     }
     for (const input of form.querySelectorAll("input, select")) input.disabled = true;
-    const played = await request("/games/dice/bets", pending);
+    const played = await request(pending.path, pending);
     pending = null;
     document.querySelector("#wallet").textContent = `Баланс: ${played.balance} RC`;
     result.textContent = `Число: ${played.roll}\nВыплата: ${played.payout} RC\nSeed ID: ${played.seed_id}\nNonce: ${played.nonce}`;

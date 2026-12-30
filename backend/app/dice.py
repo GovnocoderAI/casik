@@ -9,7 +9,8 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from backend.app.database import write_transaction
 from backend.app.fairness import DRAW_SPACE
 from backend.app.fairness_store import Fairness, RoundDraw
-from backend.app.schema import dice_bets, users
+from backend.app.roulette import RouletteBet
+from backend.app.schema import dice_bets, roulette_bets, users
 from backend.app.wallet import MAX_RC, Wallet
 
 RULES_VERSION = 1
@@ -47,11 +48,15 @@ class DiceResult:
 
 
 def roll_dice(source: RoundDraw) -> int:
-    limit = DRAW_SPACE - DRAW_SPACE % 100
+    return uniform_roll(source, 100)
+
+
+def uniform_roll(source: RoundDraw, size: int) -> int:
+    limit = DRAW_SPACE - DRAW_SPACE % size
     cursor = 0
     while (value := source.value(cursor)) >= limit:
         cursor += 1
-    return value % 100
+    return value % size
 
 
 class Dice:
@@ -60,9 +65,15 @@ class Dice:
         self.fairness = fairness
         self.wallet = Wallet(database)
 
-    async def play(self, user_id: int, key: str, seed_id: str, bet: DiceBet) -> DiceResult | None:
+    async def play(self, user_id: int, key: str, seed_id: str, bet: DiceBet | RouletteBet) -> DiceResult | None:
         if not key or len(key) > 128:
-            raise ValueError("Invalid Dice request key")
+            raise ValueError("Invalid game request key")
+        if isinstance(bet, RouletteBet):
+            table, game, size = roulette_bets, "roulette", 37
+            parameters = {"choice": bet.choice}
+        else:
+            table, game, size = dice_bets, "dice", 100
+            parameters = {"side": bet.side, "chance": bet.chance}
         target = users.c.telegram_id == user_id
         async with write_transaction(self.database) as connection:
             account = (await connection.execute(select(users.c.balance, users.c.is_banned).where(
@@ -72,12 +83,13 @@ class Dice:
                 raise LookupError("Unknown player")
             if account.is_banned:
                 return None
-            previous = (await connection.execute(select(dice_bets).where(
-                dice_bets.c.user_id == user_id, dice_bets.c.request_key == key,
-            ))).one_or_none()
+            previous = (await connection.execute(select(table).where(
+                table.c.user_id == user_id, table.c.request_key == key,
+            ))).mappings().one_or_none()
             if previous is not None:
-                if (previous.seed_id, previous.stake, previous.side, previous.chance) != (seed_id, bet.stake, bet.side, bet.chance):
-                    raise ValueError("Dice request was already used with different parameters")
+                if (previous.seed_id != seed_id or previous.stake != bet.stake
+                        or any(previous[name] != value for name, value in parameters.items())):
+                    raise ValueError("Game request was already used with different parameters")
                 return DiceResult(previous.seed_id, previous.nonce, previous.roll, previous.payout, previous.balance, previous.rules_version)
 
             # Check the maximum payout before drawing so no outcomes are selectively rejected.
@@ -89,18 +101,18 @@ class Dice:
             if after_stake is None:
                 return None
             source = await self.fairness.reserve(connection, user_id, seed_id)
-            roll = roll_dice(source)
+            roll = uniform_roll(source, size)
             payout = bet.payout(roll)
             balance = after_stake + payout
             now = int(time())
             ref = f"{seed_id}:{source.nonce}"
-            await Wallet.record(connection, user_id, -bet.stake, "dice_bet", after_stake, key, now, game="dice", ref_id=ref)
+            await Wallet.record(connection, user_id, -bet.stake, f"{game}_bet", after_stake, key, now, game=game, ref_id=ref)
             if payout:
                 await connection.execute(update(users).where(target).values(balance=balance))
-                await Wallet.record(connection, user_id, payout, "dice_payout", balance, key, now, game="dice", ref_id=ref)
-            await connection.execute(insert(dice_bets).values(
+                await Wallet.record(connection, user_id, payout, f"{game}_payout", balance, key, now, game=game, ref_id=ref)
+            await connection.execute(insert(table).values(
                 user_id=user_id, request_key=key, seed_id=seed_id, nonce=source.nonce, stake=bet.stake,
-                side=bet.side, chance=bet.chance, roll=roll, payout=payout, balance=balance, rules_version=RULES_VERSION,
+                roll=roll, payout=payout, balance=balance, rules_version=RULES_VERSION, **parameters,
             ))
             await self.fairness.finish(connection, user_id, seed_id, source.nonce)
             return DiceResult(seed_id, source.nonce, roll, payout, balance, RULES_VERSION)

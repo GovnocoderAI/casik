@@ -14,6 +14,7 @@ from aiogram.types import (
 
 from backend.app.bot_locale import text
 from backend.app.dice import Dice, DiceBet
+from backend.app.roulette import RouletteBet
 
 
 def dice_router(dice: Dice) -> Router:
@@ -50,7 +51,34 @@ def dice_router(dice: Dice) -> Router:
             f"Winning payout: {bet.winning_payout:,} RC.\nCommitment: {proof.commitment}",
         ), reply_markup=keyboard)
 
-    @router.callback_query(F.data.startswith("d:"))
+    @router.message(Command("roulette"))
+    async def roulette(message: Message, command: CommandObject, language: str = "ru") -> None:
+        if message.chat.type != "private" or message.from_user is None:
+            return
+        try:
+            stake, choice = (command.args or "").lower().split()
+            bet = RouletteBet(int(stake), choice)
+            proof = await dice.fairness.active(message.from_user.id)
+        except ValueError:
+            await message.answer(text(
+                language, "Пример: /roulette 100 red. Варианты: 0–36, red, black, odd, even, low, high.",
+                "Example: /roulette 100 red. Options: 0–36, red, black, odd, even, low, high.",
+            ))
+            return
+        except LookupError:
+            await message.answer(text(language, "Сначала отправь /start.", "Send /start first."))
+            return
+        callback = f"r:{UUID(proof.id).hex}:{bet.stake}:{bet.choice}:{uuid4().hex[:12]}"
+        keyboard = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(
+            text=text(language, "Подтвердить ставку", "Confirm bet"), callback_data=callback,
+        )]])
+        await message.answer(text(
+            language,
+            f"Рулетка: {bet.stake:,} RC на {bet.choice}. Выплата: {bet.winning_payout:,} RC при выигрыше.",
+            f"Roulette: {bet.stake:,} RC on {bet.choice}. Winning payout: {bet.winning_payout:,} RC.",
+        ) + f"\nCommitment: {proof.commitment}", reply_markup=keyboard)
+
+    @router.callback_query(F.data.startswith("d:") | F.data.startswith("r:"))
     async def confirm(query: CallbackQuery) -> None:
         message = query.message
         if not isinstance(message, Message) or message.chat.type != "private" or message.chat.id != query.from_user.id:
@@ -62,11 +90,16 @@ def dice_router(dice: Dice) -> Router:
             await query.answer(text(language, "Доступ ограничен.", "Access restricted."))
             return
         try:
-            _, seed, stake, side, chance, quote_id = (query.data or "").split(":")
-            bet = DiceBet(int(stake), {"u": "under", "o": "over"}[side], int(chance))
+            game, seed, stake, *terms, quote_id = (query.data or "").split(":")
+            if game == "r":
+                choice, = terms
+                bet = RouletteBet(int(stake), choice)
+            else:
+                side, chance = terms
+                bet = DiceBet(int(stake), {"u": "under", "o": "over"}[side], int(chance))
             result = await dice.play(query.from_user.id, f"telegram:{message.message_id}:{quote_id}", str(UUID(seed)), bet)
         except (ValueError, LookupError, KeyError):
-            await query.answer(text(language, "Ставка устарела. Создай новую командой /dice.", "Bet expired. Use /dice again."))
+            await query.answer(text(language, "Ставка устарела. Создай новую.", "Bet expired. Create a new one."))
             return
         if result is None:
             await query.answer(text(language, "Ставка недоступна. Проверь баланс.", "Bet unavailable. Check your balance."))

@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 from backend.app.dice import DiceBet
+from backend.app.roulette import RouletteBet
 
 router = APIRouter(prefix="/api/v1")
 SESSION_SECONDS = 900
@@ -34,6 +35,12 @@ class Stake(BaseModel):
     stake_rc: str = Field(pattern=r"^[0-9]{1,6}$")
     side: str
     chance: int = Field(strict=True, ge=1, le=95)
+
+
+class RouletteStake(BaseModel):
+    seed_id: UUID
+    stake_rc: str = Field(pattern=r"^[0-9]{1,6}$")
+    choice: str = Field(max_length=5)
 
 
 def telegram_player(init_data: str, bot_token: str, now: int) -> Player:
@@ -110,6 +117,7 @@ async def me(request: Request, response: Response, user_id: int = Depends(identi
 
 
 @router.get("/games/dice")
+@router.get("/games/roulette")
 async def dice_quote(request: Request, response: Response, user_id: int = Depends(identity)):
     proof = await request.app.state.storage.fairness.active(user_id)
     response.headers["Cache-Control"] = "no-store"
@@ -125,8 +133,24 @@ async def play_dice(
         bet = DiceBet(int(body.stake_rc), body.side, body.chance)
     except ValueError as error:
         raise HTTPException(422, "Invalid Dice parameters") from error
+    return await settle(request, user_id, idempotency_key, body.seed_id, bet)
+
+
+@router.post("/games/roulette/bets")
+async def play_roulette(
+    body: RouletteStake, request: Request, idempotency_key: Annotated[UUID, Header(alias="Idempotency-Key")],
+    user_id: int = Depends(identity),
+):
     try:
-        result = await request.app.state.storage.dice.play(user_id, f"miniapp:{idempotency_key}", str(body.seed_id), bet)
+        bet = RouletteBet(int(body.stake_rc), body.choice)
+    except ValueError as error:
+        raise HTTPException(422, "Invalid roulette parameters") from error
+    return await settle(request, user_id, idempotency_key, body.seed_id, bet)
+
+
+async def settle(request: Request, user_id: int, key: UUID, seed_id: UUID, bet: DiceBet | RouletteBet):
+    try:
+        result = await request.app.state.storage.dice.play(user_id, f"miniapp:{key}", str(seed_id), bet)
     except (ValueError, LookupError) as error:
         raise HTTPException(409, "Commitment or request changed") from error
     if result is None:

@@ -172,9 +172,9 @@ def dispatcher(storage: Storage | None = None) -> Dispatcher:
         await message.answer(text(
             language,
             "/start — регистрация\n/balance — баланс\n/profile — профиль\n/daily — награда дня\n"
-            "/rescue — спасательный круг\n/dice — игра Dice\n/fair — честность\n/verify — проверка\n/settings — язык",
+            "/rescue — спасательный круг\n/dice — игра Dice\n/roulette — рулетка\n/fair — честность\n/verify — проверка\n/settings — язык",
             "/start — register\n/balance — balance\n/profile — profile\n/daily — daily reward\n"
-            "/rescue — recovery reward\n/dice — play Dice\n/fair — fairness\n/verify — verify a draw\n/settings — language",
+            "/rescue — recovery reward\n/dice — play Dice\n/roulette — roulette\n/fair — fairness\n/verify — verify a draw\n/settings — language",
         ))
 
     if wallet is not None:
@@ -251,6 +251,7 @@ async def configure_menu(bot: Bot, url: str | None) -> None:
         BotCommand(command="rescue", description="Спасательный круг"),
         BotCommand(command="daily", description="Ежедневная награда"),
         BotCommand(command="dice", description="Игра Dice"),
+        BotCommand(command="roulette", description="Европейская рулетка"),
         BotCommand(command="settings", description="Выбрать язык"),
         BotCommand(command="fair", description="Проверяемая честность"),
         BotCommand(command="verify", description="Проверить раскрытый seed"),

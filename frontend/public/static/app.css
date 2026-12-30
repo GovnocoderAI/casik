@@ -45,3 +45,4 @@ input, select, button {
 }
 button { cursor: pointer; }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+[hidden] { display: none !important; }
