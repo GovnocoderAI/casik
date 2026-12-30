@@ -5,12 +5,12 @@ import hmac
 import os
 from dataclasses import asdict
 from time import time
-from typing import Annotated
+from typing import Annotated, Literal
 from urllib.parse import parse_qsl
 from uuid import UUID
 
 import jwt
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
 from backend.app.dice import DiceBet
@@ -116,6 +116,16 @@ async def me(request: Request, response: Response, user_id: int = Depends(identi
         raise HTTPException(401, "Player no longer exists")
     response.headers["Cache-Control"] = "no-store"
     return {"first_name": profile.first_name, "balance_rc": str(profile.balance), "level": profile.level}
+
+
+@router.get("/leaderboards/{category}")
+async def leaderboard(
+    category: Literal["balance", "weekly"], request: Request, response: Response,
+    limit: Annotated[int, Query(ge=1, le=100)] = 10, user_id: int = Depends(identity),
+):
+    rows = await request.app.state.storage.leaderboards.standings(category, user_id, limit)
+    response.headers["Cache-Control"] = "no-store"
+    return {"category": category, "rows": [asdict(row) for row in rows]}
 
 
 @router.get("/games/dice")

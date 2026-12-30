@@ -10,8 +10,11 @@ from urllib.parse import urlencode
 from uuid import uuid4
 
 import httpx
+from sqlalchemy import update
 
 from backend.app.main import create_app
+from backend.app.schema import users
+from backend.app.wallet import Wallet
 
 TOKEN = "123:test_token"
 
@@ -79,3 +82,22 @@ class MiniAppTests(IsolatedAsyncioTestCase):
             self.assertEqual(response.status_code, 401)
         self.assertIsNone(await self.storage.wallet.balance(99))
         self.assertEqual((await self.client.get("/api/v1/me")).status_code, 401)
+
+    async def test_leaderboards_exclude_bans_and_non_game_rewards(self) -> None:
+        login = await self.client.post("/api/v1/auth/telegram", json={"init_data": signed_data(99, int(time()))})
+        headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+        wallet = self.storage.wallet
+        await wallet.register(100, "Leader")
+        await wallet.register(101, "Blocked")
+        await wallet.claim_daily(100)
+        async with self.storage.database.begin() as db:
+            await db.execute(update(users).where(users.c.telegram_id == 101).values(is_banned=True, balance=99999))
+            now = int(time())
+            await Wallet.record(db, 99, -100, "dice_bet", 9900, "test", now, game="dice")
+            await Wallet.record(db, 100, 50, "dice_payout", 10300, "test", now, game="dice")
+        balance = await self.client.get("/api/v1/leaderboards/balance?limit=1", headers=headers)
+        weekly = await self.client.get("/api/v1/leaderboards/weekly?limit=1", headers=headers)
+        self.assertEqual([(row["name"], row["rank"], row["is_you"]) for row in balance.json()["rows"]], [
+            ("Leader", 1, False), ("Player", 2, True),
+        ])
+        self.assertEqual([row["score_rc"] for row in weekly.json()["rows"]], ["50", "-100"])

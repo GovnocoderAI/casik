@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from backend.app.database import open_database
 from backend.app.dice import Dice
 from backend.app.fairness_store import Fairness
+from backend.app.leaderboards import Leaderboards
 from backend.app.wallet import Wallet
 
 STORAGE_ERRORS = (SQLAlchemyError, RedisError, OSError, TimeoutError)
@@ -26,6 +27,7 @@ class Storage:
         self.wallet = Wallet(database)
         self.fairness = Fairness(database)
         self.dice = Dice(database, self.fairness)
+        self.leaderboards = Leaderboards(database)
 
     async def ready(self) -> None:
         async with self.database.connect() as connection:

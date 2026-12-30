@@ -6,6 +6,35 @@ const button = form.querySelector("button");
 let token;
 let quote;
 let pending;
+const leaderboardCategory = document.querySelector("#leaderboard-category");
+const leaderboardButton = document.querySelector("#refresh-leaderboard");
+
+async function refreshLeaderboard() {
+  const list = document.querySelector("#leaderboard-results");
+  const note = document.querySelector("#leaderboard-status");
+  leaderboardButton.disabled = true;
+  leaderboardCategory.disabled = true;
+  note.textContent = "Загружаем рейтинг…";
+  list.replaceChildren();
+  try {
+    const ranking = await request(`/leaderboards/${leaderboardCategory.value}`);
+    for (const row of ranking.rows) {
+      const entry = document.createElement("li");
+      entry.value = row.rank;
+      entry.textContent = `${row.name} — ${BigInt(row.score_rc).toLocaleString("ru-RU")} RC${row.is_you ? " (ты)" : ""}`;
+      list.append(entry);
+    }
+    note.textContent = ranking.rows.length ? "" : "Пока нет результатов.";
+  } catch (error) {
+    note.textContent = error.message;
+  } finally {
+    leaderboardButton.disabled = false;
+    leaderboardCategory.disabled = false;
+  }
+}
+
+leaderboardCategory.addEventListener("change", refreshLeaderboard);
+leaderboardButton.addEventListener("click", refreshLeaderboard);
 
 for (let pocket = 0; pocket <= 36; pocket += 1) {
   form.elements.choice.add(new Option(String(pocket), String(pocket)));
@@ -116,6 +145,7 @@ async function start() {
     status.textContent = `Привет, ${profile.first_name}!`;
     dice.hidden = false;
     showTerms();
+    await refreshLeaderboard();
   } catch (error) {
     status.textContent = error.message;
   }

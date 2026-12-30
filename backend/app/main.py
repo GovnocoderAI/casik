@@ -173,10 +173,10 @@ def dispatcher(storage: Storage | None = None) -> Dispatcher:
             language,
             "/start — регистрация\n/balance — баланс\n/profile — профиль\n/daily — награда дня\n"
             "/rescue — спасательный круг\n/dice — игра Dice\n/roulette — рулетка\n/slots — слоты\n"
-            "/fair — честность\n/verify — проверка\n/settings — язык",
+            "/top — рейтинг\n/fair — честность\n/verify — проверка\n/settings — язык",
             "/start — register\n/balance — balance\n/profile — profile\n/daily — daily reward\n"
             "/rescue — recovery reward\n/dice — play Dice\n/roulette — roulette\n/slots — slots\n"
-            "/fair — fairness\n/verify — verify a draw\n/settings — language",
+            "/top — leaderboard\n/fair — fairness\n/verify — verify a draw\n/settings — language",
         ))
 
     if wallet is not None:
@@ -195,7 +195,7 @@ def dispatcher(storage: Storage | None = None) -> Dispatcher:
     if storage is not None:
         result.message.middleware(PlayerAccess(storage.wallet))
         result.include_router(fairness_router(storage.fairness))
-        result.include_router(player_router(storage.wallet))
+        result.include_router(player_router(storage.wallet, storage.leaderboards))
         result.include_router(dice_router(storage.dice))
     return result
 
@@ -255,6 +255,7 @@ async def configure_menu(bot: Bot, url: str | None) -> None:
         BotCommand(command="dice", description="Игра Dice"),
         BotCommand(command="roulette", description="Европейская рулетка"),
         BotCommand(command="slots", description="Слоты на 20 линий"),
+        BotCommand(command="top", description="Лидерборды"),
         BotCommand(command="settings", description="Выбрать язык"),
         BotCommand(command="fair", description="Проверяемая честность"),
         BotCommand(command="verify", description="Проверить раскрытый seed"),

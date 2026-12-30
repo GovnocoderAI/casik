@@ -29,6 +29,13 @@
           <button type="submit">Подтвердить ставку</button>
         </form>
         <pre id="dice-result" aria-live="polite"></pre>
+        <section aria-labelledby="leaderboard-title">
+          <h2 id="leaderboard-title">Лидерборд</h2>
+          <label>Рейтинг <select id="leaderboard-category"><option value="balance">Баланс</option><option value="weekly">Итог игр за неделю (UTC)</option></select></label>
+          <button id="refresh-leaderboard" type="button">Обновить рейтинг</button>
+          <p id="leaderboard-status" aria-live="polite"></p>
+          <ol id="leaderboard-results"></ol>
+        </section>
       </section>
     </main>
     <footer>Это симулятор. RC — виртуальные очки без денежной ценности. Проект создан для развлечения и изучения механик.</footer>

@@ -5,11 +5,32 @@ from aiogram.filters import Command, CommandObject
 from aiogram.types import Message
 
 from backend.app.bot_locale import text
+from backend.app.leaderboards import Leaderboards
 from backend.app.wallet import RESCUE_REWARD, Wallet
 
 
-def player_router(wallet: Wallet) -> Router:
+def player_router(wallet: Wallet, leaderboards: Leaderboards) -> Router:
     router = Router(name="player")
+
+    @router.message(Command("top"))
+    async def top(message: Message, command: CommandObject, language: str = "ru") -> None:
+        if message.from_user is None:
+            return
+        category = (command.args or "balance").strip().lower()
+        if category not in {"balance", "weekly"}:
+            await message.answer(text(language, "Использование: /top или /top weekly.", "Usage: /top or /top weekly."))
+            return
+        rows = await leaderboards.standings(category, message.from_user.id)
+        header = (text(language, "Топ по балансу", "Balance leaderboard") if category == "balance"
+                  else text(language, "Игровой результат за неделю (UTC)", "Weekly game profit (UTC)"))
+        lines = [header]
+        for row in rows:
+            name = " ".join(row.name.split())[:40]
+            marker = text(language, " (ты)", " (you)") if row.is_you else ""
+            lines.append(f"{row.rank}. {name} — {int(row.score_rc):,} RC{marker}")
+        if not rows:
+            lines.append(text(language, "Пока нет результатов.", "No results yet."))
+        await message.answer("\n".join(lines))
 
     @router.message(Command("profile"))
     async def profile(message: Message, language: str = "ru") -> None:
