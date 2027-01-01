@@ -112,4 +112,8 @@ def ngrok_tunnel(port: int):
 
 def tunnelmole_tunnel(port: int):
     provider = "tmole.cmd" if os.name == "nt" else "tmole"
-    return tunnel_process(provider, [str(port)], parse_tunnelmole, settings={"TUNNELMOLE_TELEMETRY": "0"})
+    args = [str(port)]
+    if not shutil.which(provider):
+        provider = "npx.cmd" if os.name == "nt" else "npx"
+        args = ["--yes", "--package=tunnelmole@2.4.4", "tmole", str(port)]
+    return tunnel_process(provider, args, parse_tunnelmole, settings={"TUNNELMOLE_TELEMETRY": "0"})
