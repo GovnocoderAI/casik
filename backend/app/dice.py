@@ -11,9 +11,17 @@ from backend.app.fairness import DRAW_SPACE
 from backend.app.fairness_store import Fairness, RoundDraw
 from backend.app.plinko import PlinkoBet
 from backend.app.roulette import RouletteBet
-from backend.app.schema import dice_bets, plinko_bets, roulette_bets, slots_bets, users
+from backend.app.schema import (
+    dice_bets,
+    plinko_bets,
+    roulette_bets,
+    slots_bets,
+    users,
+    wheel_bets,
+)
 from backend.app.slots import SlotsBet
 from backend.app.wallet import MAX_RC, Wallet
+from backend.app.wheel import WheelBet
 
 RULES_VERSION = 1
 MIN_STAKE = 100
@@ -61,7 +69,7 @@ def uniform_roll(source: RoundDraw, size: int) -> int:
     return value % size
 
 
-InstantBet = DiceBet | RouletteBet | SlotsBet | PlinkoBet
+InstantBet = DiceBet | RouletteBet | SlotsBet | PlinkoBet | WheelBet
 
 
 class Dice:
@@ -82,6 +90,9 @@ class Dice:
         elif isinstance(bet, PlinkoBet):
             table, game, size = plinko_bets, "plinko", 1 << bet.rows
             parameters = {"rows": bet.rows, "risk": bet.risk}
+        elif isinstance(bet, WheelBet):
+            table, game, size = wheel_bets, "wheel", len(bet.prizes)
+            parameters = {}
         else:
             table, game, size = dice_bets, "dice", 100
             parameters = {"side": bet.side, "chance": bet.chance}
@@ -103,6 +114,17 @@ class Dice:
                     raise ValueError("Game request was already used with different parameters")
                 return DiceResult(previous.seed_id, previous.nonce, previous.roll, previous.payout, previous.balance, previous.rules_version)
 
+            now = int(time())
+            free_wheel = isinstance(bet, WheelBet) and bet.free
+            if free_wheel:
+                day = now // 86_400
+                claimed = await connection.scalar(select(wheel_bets.c.user_id).where(
+                    wheel_bets.c.user_id == user_id, wheel_bets.c.free_day == day,
+                ))
+                if claimed is not None:
+                    return None
+                parameters["free_day"] = day
+
             # Check the maximum payout before drawing so no outcomes are selectively rejected.
             if account.balance < bet.stake or account.balance - bet.stake > MAX_RC - bet.winning_payout:
                 return None
@@ -115,12 +137,13 @@ class Dice:
             roll = uniform_roll(source, size)
             payout = bet.payout(roll)
             balance = after_stake + payout
-            now = int(time())
             ref = f"{seed_id}:{source.nonce}"
-            await Wallet.record(connection, user_id, -bet.stake, f"{game}_bet", after_stake, key, now, game=game, ref_id=ref)
+            if bet.stake:
+                await Wallet.record(connection, user_id, -bet.stake, f"{game}_bet", after_stake, key, now, game=game, ref_id=ref)
             if payout:
                 await connection.execute(update(users).where(target).values(balance=balance))
-                await Wallet.record(connection, user_id, payout, f"{game}_payout", balance, key, now, game=game, ref_id=ref)
+                reward_type = "wheel_free" if free_wheel else f"{game}_payout"
+                await Wallet.record(connection, user_id, payout, reward_type, balance, key, now, game=game, ref_id=ref)
             await connection.execute(insert(table).values(
                 user_id=user_id, request_key=key, seed_id=seed_id, nonce=source.nonce, stake=bet.stake,
                 roll=roll, payout=payout, balance=balance, rules_version=RULES_VERSION, **parameters,

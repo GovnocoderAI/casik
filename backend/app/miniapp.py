@@ -17,6 +17,7 @@ from backend.app.dice import DiceBet, InstantBet
 from backend.app.plinko import PlinkoBet, path
 from backend.app.roulette import RouletteBet
 from backend.app.slots import SlotsBet, grid
+from backend.app.wheel import WheelBet
 
 router = APIRouter(prefix="/api/v1")
 SESSION_SECONDS = 900
@@ -49,6 +50,11 @@ class RouletteStake(SlotsStake):
 class PlinkoStake(SlotsStake):
     rows: int = Field(strict=True, ge=8, le=16)
     risk: Literal["low", "medium", "high"]
+
+
+class WheelSpin(BaseModel):
+    seed_id: UUID
+    free: bool = Field(strict=True)
 
 
 def telegram_player(init_data: str, bot_token: str, now: int) -> Player:
@@ -138,6 +144,7 @@ async def leaderboard(
 @router.get("/games/roulette")
 @router.get("/games/slots")
 @router.get("/games/plinko")
+@router.get("/games/wheel")
 async def dice_quote(request: Request, response: Response, user_id: int = Depends(identity)):
     proof = await request.app.state.storage.fairness.active(user_id)
     response.headers["Cache-Control"] = "no-store"
@@ -192,6 +199,14 @@ async def play_plinko(
     return await settle(request, user_id, idempotency_key, body.seed_id, bet)
 
 
+@router.post("/games/wheel/bets")
+async def spin_wheel(
+    body: WheelSpin, request: Request, idempotency_key: Annotated[UUID, Header(alias="Idempotency-Key")],
+    user_id: int = Depends(identity),
+):
+    return await settle(request, user_id, idempotency_key, body.seed_id, WheelBet(body.free))
+
+
 async def settle(request: Request, user_id: int, key: UUID, seed_id: UUID, bet: InstantBet):
     try:
         result = await request.app.state.storage.dice.play(user_id, f"miniapp:{key}", str(seed_id), bet)
@@ -205,6 +220,8 @@ async def settle(request: Request, user_id: int, key: UUID, seed_id: UUID, bet: 
     if isinstance(bet, PlinkoBet):
         payload["path"] = path(result.roll, bet.rows)
         payload["pocket"] = result.roll.bit_count()
+    if isinstance(bet, WheelBet):
+        payload["sector"] = result.roll + 1
     for field in ("balance", "payout", "nonce"):
         payload[field] = str(payload[field])
     return payload

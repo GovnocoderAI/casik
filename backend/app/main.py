@@ -173,10 +173,12 @@ def dispatcher(storage: Storage | None = None) -> Dispatcher:
             language,
             "/start — регистрация\n/balance — баланс\n/profile — профиль\n/daily — награда дня\n"
             "/rescue — спасательный круг\n/dice — игра Dice\n/roulette — рулетка\n/slots — слоты\n"
-            "/top — рейтинг\n/fair — честность\n/verify — проверка\n/settings — язык",
+            "/plinko — Plinko\n/wheel — колесо фортуны\n/top — рейтинг\n"
+            "/fair — честность\n/verify — проверка\n/settings — язык",
             "/start — register\n/balance — balance\n/profile — profile\n/daily — daily reward\n"
             "/rescue — recovery reward\n/dice — play Dice\n/roulette — roulette\n/slots — slots\n"
-            "/top — leaderboard\n/fair — fairness\n/verify — verify a draw\n/settings — language",
+            "/plinko — Plinko\n/wheel — prize wheel\n/top — leaderboard\n"
+            "/fair — fairness\n/verify — verify a draw\n/settings — language",
         ))
 
     if wallet is not None:
@@ -256,6 +258,7 @@ async def configure_menu(bot: Bot, url: str | None) -> None:
         BotCommand(command="roulette", description="Европейская рулетка"),
         BotCommand(command="slots", description="Слоты на 20 линий"),
         BotCommand(command="plinko", description="Plinko: 8–16 рядов"),
+        BotCommand(command="wheel", description="Колесо фортуны"),
         BotCommand(command="top", description="Лидерборды"),
         BotCommand(command="settings", description="Выбрать язык"),
         BotCommand(command="fair", description="Проверяемая честность"),

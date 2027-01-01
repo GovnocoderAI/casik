@@ -69,12 +69,20 @@ function showTerms() {
   const roulette = form.elements.game.value === "roulette";
   const slots = form.elements.game.value === "slots";
   const plinko = form.elements.game.value === "plinko";
+  const wheel = form.elements.game.value === "wheel";
   form.elements.stake.step = slots ? "100" : "1";
-  for (const label of form.querySelectorAll("[data-dice]")) label.hidden = roulette || slots || plinko;
+  for (const label of form.querySelectorAll("[data-dice]")) label.hidden = roulette || slots || plinko || wheel;
   form.querySelector("[data-roulette]").hidden = !roulette;
   for (const label of form.querySelectorAll("[data-plinko]")) label.hidden = !plinko;
-  for (const label of form.querySelectorAll("[data-dice], [data-plinko], [data-roulette]")) {
+  form.querySelector("[data-stake]").hidden = wheel;
+  form.querySelector("[data-wheel]").hidden = !wheel;
+  for (const label of form.querySelectorAll("[data-dice], [data-plinko], [data-roulette], [data-stake], [data-wheel]")) {
     label.querySelector("input, select").disabled = label.hidden;
+  }
+  if (wheel) {
+    const prizes = form.elements.spin.value === "free" ? "0, 5, 10, 15, 20, 25, 30, 40, 50, 100" : "0, 0, 20, 40, 60, 70, 100, 130, 200, 350";
+    document.querySelector("#dice-terms").textContent = `Равновероятные сектора, RC: ${prizes}. Бесплатное вращение обновляется в 00:00 UTC.`;
+    return;
   }
   if (plinko) {
     document.querySelector("#dice-terms").textContent = "Сервер рассчитывает путь. Высокий риск повышает выплаты в крайних карманах.";
@@ -117,7 +125,8 @@ form.addEventListener("submit", async (event) => {
         key: crypto.randomUUID(),
         path: `/games/${game}/bets`,
         body: {
-          seed_id: quote.seed_id, stake_rc: form.elements.stake.value, ...parameters,
+          seed_id: quote.seed_id,
+          ...(game === "wheel" ? { free: form.elements.spin.value === "free" } : { stake_rc: form.elements.stake.value, ...parameters }),
         },
       };
     }
@@ -129,6 +138,15 @@ form.addEventListener("submit", async (event) => {
     let outcome = played.grid ? played.grid.map((row) => row.map((cell) => symbols[cell]).join(" ")).join("\n") : `Число: ${played.roll}`;
     const animation = document.querySelector("#plinko-path");
     animation.replaceChildren();
+    const wheelResult = document.querySelector("#wheel-result");
+    wheelResult.replaceChildren();
+    if (played.sector) {
+      outcome = `Сектор: ${played.sector} / 10`;
+      const disc = document.createElement("span");
+      disc.textContent = String(played.sector);
+      disc.style.setProperty("--wheel-turn", `${720 + (played.sector - 1) * 36}deg`);
+      wheelResult.append(disc);
+    }
     if (played.path) {
       outcome = `Карман: ${played.pocket}\nПуть: ${played.path}`;
       [...played.path].forEach((direction, index) => {
@@ -142,7 +160,11 @@ form.addEventListener("submit", async (event) => {
     telegram?.HapticFeedback?.notificationOccurred(played.payout === "0" ? "warning" : "success");
   } catch (error) {
     if (error.status && error.status < 500) pending = null;
+    const freeSpin = form.elements.game.value === "wheel" && form.elements.spin.value === "free";
     result.textContent = pending ? "Ответ не получен. Повтори отправку той же ставки." : error.message;
+    if (error.status === 409 && freeSpin) {
+      result.textContent = "Бесплатное вращение недоступно. Проверь, не использовано ли оно сегодня, или обнови условия.";
+    }
     if (error.status === 409) {
       try { await refreshQuote(); } catch { /* Keep the previous commitment visible. */ }
     }

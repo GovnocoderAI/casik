@@ -17,6 +17,7 @@ from backend.app.dice import Dice, DiceBet
 from backend.app.plinko import PlinkoBet, path
 from backend.app.roulette import RouletteBet
 from backend.app.slots import SlotsBet, grid
+from backend.app.wheel import WheelBet
 
 SYMBOLS = dict(zip("ABCDXS", ("🍒", "🍋", "🍇", "🔔", "⭐", "💎"), strict=True))
 
@@ -128,7 +129,31 @@ def dice_router(dice: Dice) -> Router:
             f"Plinko: {bet.stake:,} RC, {bet.rows} rows, {bet.risk} risk. Maximum: {bet.winning_payout:,} RC.",
         ) + f"\nCommitment: {proof.commitment}", reply_markup=keyboard)
 
-    @router.callback_query(F.data.regexp(r"^[drsp]:"))
+    @router.message(Command("wheel"))
+    async def wheel(message: Message, command: CommandObject, language: str = "ru") -> None:
+        if message.chat.type != "private" or message.from_user is None:
+            return
+        mode = (command.args or "free").strip().lower()
+        if mode not in ("free", "paid"):
+            await message.answer(text(language, "Использование: /wheel или /wheel paid.", "Usage: /wheel or /wheel paid."))
+            return
+        bet = WheelBet(mode == "free")
+        try:
+            proof = await dice.fairness.active(message.from_user.id)
+        except LookupError:
+            await message.answer(text(language, "Сначала отправь /start.", "Send /start first."))
+            return
+        callback = f"w:{UUID(proof.id).hex}:{bet.stake}:{uuid4().hex[:12]}"
+        keyboard = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(
+            text=text(language, "Вращать", "Spin"), callback_data=callback,
+        )]])
+        prizes = ", ".join(map(str, bet.prizes))
+        await message.answer(text(
+            language, f"Колесо: {bet.stake} RC. Равновероятные сектора: {prizes} RC.",
+            f"Wheel: {bet.stake} RC. Equally likely sectors: {prizes} RC.",
+        ) + f"\nCommitment: {proof.commitment}", reply_markup=keyboard)
+
+    @router.callback_query(F.data.regexp(r"^[drspw]:"))
     async def confirm(query: CallbackQuery) -> None:
         message = query.message
         if not isinstance(message, Message) or message.chat.type != "private" or message.chat.id != query.from_user.id:
@@ -149,6 +174,10 @@ def dice_router(dice: Dice) -> Router:
             elif game == "p":
                 rows, risk = terms
                 bet = PlinkoBet(int(stake), int(rows), {"l": "low", "m": "medium", "h": "high"}[risk])
+            elif game == "w" and not terms:
+                bet = WheelBet(stake == "0")
+                if stake != str(bet.stake):
+                    raise ValueError("Invalid wheel price")
             else:
                 side, chance = terms
                 bet = DiceBet(int(stake), {"u": "under", "o": "over"}[side], int(chance))
@@ -157,7 +186,11 @@ def dice_router(dice: Dice) -> Router:
             await query.answer(text(language, "Ставка устарела. Создай новую.", "Bet expired. Create a new one."))
             return
         if result is None:
-            await query.answer(text(language, "Ставка недоступна. Проверь баланс.", "Bet unavailable. Check your balance."))
+            if isinstance(bet, WheelBet) and bet.free:
+                await query.answer(text(language, "Бесплатное вращение недоступно. Следующий день — в 00:00 UTC.",
+                                        "Free spin unavailable. A new day starts at 00:00 UTC."))
+            else:
+                await query.answer(text(language, "Ставка недоступна. Проверь баланс.", "Bet unavailable. Check your balance."))
             return
         await query.answer()
         board = ""
@@ -165,6 +198,8 @@ def dice_router(dice: Dice) -> Router:
             board = "\n".join(" ".join(SYMBOLS[symbol] for symbol in row) for row in grid(result.roll))
         if isinstance(bet, PlinkoBet):
             board = path(result.roll, bet.rows).replace("L", "↙").replace("R", "↘")
+        if isinstance(bet, WheelBet):
+            board = text(language, f"Сектор: {result.roll + 1}/10", f"Sector: {result.roll + 1}/10")
         outcome = board or text(language, f"Число: {result.roll:02}.", f"Roll: {result.roll:02}.")
         reply = outcome + "\n" + text(
             language,

@@ -19,19 +19,21 @@
       <section id="dice" hidden>
         <p id="wallet"></p>
         <form id="dice-form">
-          <label>Игра <select name="game"><option value="dice">Dice</option><option value="roulette">Европейская рулетка</option><option value="slots">Слоты 5×3</option><option value="plinko">Plinko</option></select></label>
-          <label>Ставка, RC <input name="stake" type="number" min="100" max="100000" value="100" required></label>
+          <label>Игра <select name="game"><option value="dice">Dice</option><option value="roulette">Европейская рулетка</option><option value="slots">Слоты 5×3</option><option value="plinko">Plinko</option><option value="wheel">Колесо фортуны</option></select></label>
+          <label data-stake>Ставка, RC <input name="stake" type="number" min="100" max="100000" value="100" required></label>
           <label data-dice>Условие <select name="side"><option value="under">Низкие числа</option><option value="over">Высокие числа</option></select></label>
           <label data-dice>Шанс, % <input name="chance" type="number" min="1" max="95" value="50" required></label>
           <label data-roulette hidden>Выбор <select name="choice"><option value="red">Красное</option><option value="black">Чёрное</option><option value="odd">Нечётное</option><option value="even">Чётное</option><option value="low">1–18</option><option value="high">19–36</option></select></label>
           <label data-plinko hidden>Ряды <input name="rows" type="number" min="8" max="16" value="12" required></label>
           <label data-plinko hidden>Риск <select name="risk"><option value="low">Низкий</option><option value="medium" selected>Средний</option><option value="high">Высокий</option></select></label>
+          <label data-wheel hidden>Вращение <select name="spin"><option value="free">Бесплатно (раз в день)</option><option value="paid">За 100 RC</option></select></label>
           <output id="dice-terms"></output>
           <details><summary>Commitment до ставки</summary><pre id="commitment"></pre></details>
           <button type="submit">Подтвердить ставку</button>
         </form>
         <pre id="dice-result" aria-live="polite"></pre>
         <div id="plinko-path" aria-hidden="true"></div>
+        <div id="wheel-result" aria-hidden="true"></div>
         <section aria-labelledby="leaderboard-title">
           <h2 id="leaderboard-title">Лидерборд</h2>
           <label>Рейтинг <select id="leaderboard-category"><option value="balance">Баланс</option><option value="weekly">Итог игр за неделю (UTC)</option></select></label>

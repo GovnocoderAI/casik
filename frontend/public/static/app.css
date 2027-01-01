@@ -48,10 +48,24 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 [hidden] { display: none !important; }
 #plinko-path { display: flex; flex-wrap: wrap; gap: 0.25rem; color: #67e8f9; }
 #plinko-path span { animation: path-step 160ms ease-out both; }
+#wheel-result span {
+  display: grid;
+  place-items: center;
+  width: 4rem;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 3px solid #67e8f9;
+  background: repeating-conic-gradient(#342263 0 36deg, #1b315a 36deg 72deg);
+  animation: wheel-spin 850ms cubic-bezier(.25,.75,.35,1) both;
+}
+@keyframes wheel-spin {
+  from { transform: rotate(calc(0deg - var(--wheel-turn))); }
+  to { transform: rotate(0); }
+}
 @keyframes path-step {
   from { opacity: 0; transform: translateY(-0.5rem); }
   to { opacity: 1; transform: translateY(0); }
 }
 @media (prefers-reduced-motion: reduce) {
-  #plinko-path span { animation: none; }
+  #plinko-path span, #wheel-result span { animation: none; }
 }

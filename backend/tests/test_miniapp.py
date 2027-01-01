@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 import hmac
 import json
@@ -82,6 +83,18 @@ class MiniAppTests(IsolatedAsyncioTestCase):
         self.assertEqual(result["nonce"], "3")
         self.assertEqual(len(result["path"]), 12)
         self.assertEqual(result["path"].count("R"), result["pocket"])
+        spins = [{**headers, "Idempotency-Key": str(uuid4())} for _ in range(4)]
+        wheel = {"seed_id": body["seed_id"], "free": True}
+        responses = await asyncio.gather(*(self.client.post("/api/v1/games/wheel/bets", json=wheel, headers=h) for h in spins))
+        self.assertEqual(sorted(response.status_code for response in responses), [200, 409, 409, 409])
+        winner = next(index for index, response in enumerate(responses) if response.status_code == 200)
+        repeat = await self.client.post("/api/v1/games/wheel/bets", json=wheel, headers=spins[winner])
+        self.assertEqual(repeat.json(), responses[winner].json())
+        wheel = {**wheel, "free": False}
+        paid = await self.client.post("/api/v1/games/wheel/bets", json=wheel, headers={**headers, "Idempotency-Key": str(uuid4())})
+        self.assertEqual(paid.status_code, 200)
+        self.assertEqual(paid.json()["nonce"], "5")
+        self.assertEqual(int(paid.json()["balance"]), int(repeat.json()["balance"]) - 100 + int(paid.json()["payout"]))
 
     async def test_unsigned_stale_and_duplicate_data_do_not_register_accounts(self) -> None:
         now = int(time())
